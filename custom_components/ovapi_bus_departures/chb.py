@@ -98,10 +98,42 @@ def _text(el: ET.Element, path: str) -> str:
     return (el.findtext(path) or "").strip()
 
 
+_RELEASED = "\x00released"  # tag of an element the consumer is done with (see _release)
+
+
+def _release(el: ET.Element) -> None:
+    """Free a processed element: empty it and mark it so ``_iter_xml`` also detaches it from its parent.
+
+    ``el.clear()`` alone leaves the empty element attached to its parent, so a parent with tens of thousands
+    of StopPlaces would still keep every (empty) one of them in memory until the end of the file.
+    """
+    el.clear()
+    el.tag = _RELEASED
+
+
 def _iter_xml(path: Path, progress: Progress | None) -> Iterator[ET.Element]:
-    """Stream-unpack a .xml.gz and yield each closed element; progress = bytes read / file size."""
+    """Stream-unpack a .xml.gz and yield each closed element; progress = bytes read / file size.
+
+    Elements the consumer passes to ``_release`` are detached from their parent right after the yield.
+    """
     size = max(path.stat().st_size, 1)
-    parser: ET.XMLPullParser[ET.Element] = ET.XMLPullParser(events=("end",))
+    parser: ET.XMLPullParser[ET.Element] = ET.XMLPullParser(events=("start", "end"))
+    open_elements: list[ET.Element] = []
+
+    def closed(events: Iterator[tuple[str, ET.Element]]) -> Iterator[ET.Element]:
+        for event, el in events:
+            if event == "start":
+                open_elements.append(el)
+                continue
+            open_elements.pop()
+            yield el
+            if el.tag == _RELEASED and open_elements:
+                parent = open_elements[-1]
+                if len(parent) and parent[-1] is el:  # normally the last child: O(1)
+                    del parent[-1]
+                else:
+                    parent.remove(el)
+
     inflater = zlib.decompressobj(zlib.MAX_WBITS | 16)  # gzip
     done, last, unpacked = 0, -1.0, 0
     with path.open("rb") as fh:
@@ -115,16 +147,15 @@ def _iter_xml(path: Path, progress: Progress | None) -> Iterator[ET.Element]:
                     raise ValueError("The stop file unpacks to more than expected")
                 parser.feed(out)
                 data = inflater.unconsumed_tail
-            for _event, el in cast("Iterator[tuple[str, ET.Element]]", parser.read_events()):
-                yield el
+                # handle the events per piece of output: a well-compressed chunk can unpack to many MB
+                yield from closed(cast("Iterator[tuple[str, ET.Element]]", parser.read_events()))
             fraction = done / size
             if progress and fraction - last >= 0.005:
                 last = fraction
                 progress(min(fraction, 0.999))
     parser.feed(inflater.flush())
     parser.close()
-    for _event, el in cast("Iterator[tuple[str, ET.Element]]", parser.read_events()):
-        yield el
+    yield from closed(cast("Iterator[tuple[str, ET.Element]]", parser.read_events()))
     if progress:
         progress(1.0)
 
@@ -178,9 +209,9 @@ def parse_chb(path: Path, progress: Progress | None = None) -> list[list[Any]]:
         tag = el.tag
         if tag == "stopplace" or tag.endswith("}stopplace"):
             rows.extend(_stopplace_rows(el))
-            el.clear()  # never hold the whole large file in memory
+            _release(el)  # never hold the whole large file in memory
         elif tag in ("place", "dataowner") or tag.endswith(("}place", "}dataowner")):
-            el.clear()
+            _release(el)
     return rows
 
 
@@ -209,7 +240,7 @@ def parse_psa(path: Path, progress: Progress | None = None, today: str | None = 
             quay, thru = g.get("quaycode", ""), g.get("validthru", "")
             if quay and user_stop.isascii() and user_stop.isdigit() and not (thru and thru < today):
                 out.setdefault(quay, set()).add(user_stop)
-        el.clear()
+        _release(el)
     return {quay: sorted(codes) for quay, codes in out.items()}
 
 
@@ -241,13 +272,48 @@ def build_index(
         "psa": {q: c for q, c in psa.items() if q in known},
     }
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = out_path.with_suffix(".part")
-    tmp.write_text(json.dumps(index, separators=(",", ":")), encoding="utf-8")
-    tmp.replace(out_path)
-    # Small metadata file: shows the age of the stop file without loading the whole index
-    meta = {"source_date": source_date, "built": index["built"], "quays": len(rows), "version": INDEX_VERSION}
-    out_path.with_name("chb_meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    _write_atomic(out_path, json.dumps(index, separators=(",", ":")))
+    write_meta(out_path, index)
     return len(rows)
+
+
+def _write_atomic(path: Path, text: str) -> None:
+    """Write to a temporary file next to ``path`` and swap it in: never a half-written file."""
+    tmp = path.with_name(path.name + ".part")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(path)
+
+
+def meta_of(index: dict[str, Any]) -> dict[str, Any]:
+    """The small metadata record that belongs to ``index``."""
+    return {
+        "source_date": index.get("source_date", ""),
+        "built": index.get("built", ""),
+        "quays": len(index.get("quays", [])),
+        "version": index.get("version", 1),
+    }
+
+
+def write_meta(index_path: Path, index: dict[str, Any]) -> None:
+    """Small metadata file next to the index: shows the age of the stop file without loading the whole index.
+
+    The index is written first and is the source of truth; the metadata is derived from it. If Home Assistant
+    stops between the two writes, ``ensure_meta`` repairs the metadata the next time the index is loaded.
+    """
+    _write_atomic(index_path.with_name("chb_meta.json"), json.dumps(meta_of(index)))
+
+
+def ensure_meta(index_path: Path, index: dict[str, Any]) -> bool:
+    """Rewrite the metadata file when it is missing or does not match ``index``; True if it was rewritten."""
+    meta_path = index_path.with_name("chb_meta.json")
+    try:
+        current = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        current = None
+    if current == meta_of(index):
+        return False
+    write_meta(index_path, index)
+    return True
 
 
 def tpc_candidates(quay_code: str, psa: dict[str, list[str]]) -> list[str]:

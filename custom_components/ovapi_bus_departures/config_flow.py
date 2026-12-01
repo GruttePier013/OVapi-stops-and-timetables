@@ -19,6 +19,7 @@ from .api import AddressNotFound, get_api
 from .chb import compass_label, compass_name
 from .const import (
     ADDRESS_RADIUS,
+    CONF_ALLOW_INSECURE,
     CONF_API_MAX_ERRORS,
     CONF_API_SPACING,
     CONF_APPLY_EXISTING,
@@ -162,6 +163,7 @@ def _protection_fields(values: dict[str, Any]) -> dict[Any, Any]:
         vol.Required(CONF_MAX_ERRORS, default=p[CONF_MAX_ERRORS]): number(1, 50, 1),
         vol.Required(CONF_API_MAX_ERRORS, default=p[CONF_API_MAX_ERRORS]): number(1, 100, 1),
         vol.Required(CONF_API_SPACING, default=p[CONF_API_SPACING]): number(0, 60, 0.5, "s"),
+        vol.Required(CONF_ALLOW_INSECURE, default=p[CONF_ALLOW_INSECURE]): selector.BooleanSelector(),
     }
 
 

@@ -74,6 +74,14 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: DutchBu
                 "outage": data.api.outage,
                 "paused_for_s": round(data.api.blocked_for),
                 "spacing_s": data.api.spacing,
+                "tls": {
+                    "state": data.api.tls_state,  # ok / insecure (no certificate check) / failed
+                    "insecure_fallback_allowed": data.api.allow_insecure,
+                    "since": data.api.tls_since,
+                    "error": data.api.tls_error,
+                },
+                "rejected_codes": data.api.rejected_codes,  # code -> seconds it is still left out
+                "counters": dict(data.api.stats),  # since the last restart of Home Assistant
             },
             "ndov_file": await data.api.async_chb_info(),
             "stops": dict(

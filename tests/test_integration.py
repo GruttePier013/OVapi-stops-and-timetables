@@ -329,7 +329,9 @@ async def test_old_binary_sensor_is_removed_from_registry(hass, aioclient_mock):
 async def test_combined_tpc_request_single_call_and_messages(hass, aioclient_mock):
     p = passes("90000123")["90000123"]
     p["GeneralMessages"] = {"m1": {"MessageContent": "Omleiding door wegwerkzaamheden"}}
-    aioclient_mock.get(URL.format("90000123,90003330"), json={"90000123": p, "90003330": passes("90003330")["90003330"]})
+    other = passes("90003330")["90003330"]
+    other["Passes"] = {f"{k}_b": v for k, v in other["Passes"].items()}  # other journeys at the second code
+    aioclient_mock.get(URL.format("90000123,90003330"), json={"90000123": p, "90003330": other})
     await setup(hass, entry([{"tpc_codes": ["90000123", "90003330"], "name": "Station CS"}]))
     assert aioclient_mock.call_count == 1  # één verzoek voor beide codes
     reg = er.async_get(hass)

@@ -42,6 +42,7 @@ from .health import StopHealth
 from .parser import (
     build_view,
     count_passes,
+    dedupe_departures,
     describe_tpc,
     journey_states,
     parse_messages,
@@ -476,7 +477,6 @@ class StopCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         coords: list[tuple[float, float]] = []
         errors: list[str] = []
         missing: list[str] = []
-        seen: set[tuple[str, str]] = set()
         for code, res in results.items():
             if isinstance(res, BaseException):
                 errors.append(f"{code}: {res}")
@@ -490,11 +490,8 @@ class StopCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             info = describe_tpc(code, res)
             if info and info["lat"] is not None:
                 coords.append((info["lat"], info["lon"]))
-            for dep in parse_passes(res, code, dt_util.DEFAULT_TIME_ZONE):
-                ident = (dep["tpc"], dep["journey_id"])
-                if ident not in seen:
-                    seen.add(ident)
-                    departures.append(dep)
+            departures += parse_passes(res, code, dt_util.DEFAULT_TIME_ZONE)
+        departures = dedupe_departures(departures)  # one journey via two TPC codes of this stop: show it once
         # Like the YAML availability: available as soon as at least one source answers
         if len(errors) == len(self.tpc_codes):
             raise UpdateFailed(f"Fetching OVapi departures failed ({'; '.join(errors)})")
