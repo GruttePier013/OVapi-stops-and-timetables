@@ -18,9 +18,10 @@ htmlcov/
 Thumbs.db
 desktop.ini
 
+# must never be published (see README, Development)
+tests/personal_needles.txt
+
 # Release files made locally (the workflow builds them)
 *.zip
 *.sha256
-
-# Own words that must never be published (see README, Development)
-tests/personal_needles.txt
+*.bundle
