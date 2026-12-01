@@ -6,7 +6,6 @@ from typing import Any
 
 from . import const
 from .const import (
-    CONF_ALLOW_INSECURE,
     CONF_API_MAX_ERRORS,
     CONF_API_SPACING,
     CONF_DEFAULT_APPROACH_ONLY,
@@ -64,5 +63,4 @@ def get_protection(options: Mapping[str, Any] | None) -> dict[str, Any]:
         CONF_MAX_ERRORS: int(number(CONF_MAX_ERRORS, const.DEFAULT_MAX_ERRORS, 1)),
         CONF_API_MAX_ERRORS: int(number(CONF_API_MAX_ERRORS, const.DEFAULT_API_MAX_ERRORS, 1)),
         CONF_API_SPACING: number(CONF_API_SPACING, const.DEFAULT_API_SPACING, 0),
-        CONF_ALLOW_INSECURE: bool(o.get(CONF_ALLOW_INSECURE, True)),  # on by default: known OVapi certificate issue
     }

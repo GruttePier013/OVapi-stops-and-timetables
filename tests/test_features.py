@@ -103,27 +103,18 @@ async def test_retry_on_transient_error_then_success(hass, aioclient_mock, monke
     assert len(attempts) == 1
 
 
-async def test_ssl_error_falls_back_once_and_retries_secure_later(hass, monkeypatch):
+async def test_ssl_error_is_raised_without_an_unverified_retry(hass, monkeypatch):
     api = DutchBusApi(hass)
     calls = []
 
-    async def fake_request(session, path, timeout, **_kw):
-        secure = session is api.session
-        calls.append(secure)
-        if secure:
-            raise ssl.SSLError("certificate verify failed")
-        return {"ok": {}}
+    async def fake_request(path, timeout):
+        calls.append(path)
+        raise ssl.SSLError("certificate verify failed")
 
     monkeypatch.setattr(api, "_ovapi_request", fake_request)
-    assert await api._ovapi_get("tpc/1") == {"ok": {}}
-    assert calls == [True, False]  # eerst met verificatie, daarna zonder
-    calls.clear()
-    await api._ovapi_get("tpc/1")
-    assert calls == [False]  # daarna direct zonder (24 uur)
-    api._insecure_since = None
-    calls.clear()
-    await api._ovapi_get("tpc/1")
-    assert calls == [True, False]
+    with pytest.raises(ssl.SSLError):
+        await api._ovapi_get("tpc/1", retries=2)
+    assert calls == ["tpc/1"]  # one verified attempt; nothing without verification, no retries
 
 
 async def test_multiple_stops_share_one_request(hass, aioclient_mock):

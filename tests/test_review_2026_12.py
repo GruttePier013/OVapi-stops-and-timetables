@@ -1,4 +1,4 @@
-"""Review December 2026: TLS fallback, narrowing down a failing combined request, parser and CHB robustness."""
+"""Review December 2026: TLS errors, narrowing down a failing combined request, parser and CHB robustness."""
 import json
 import ssl
 from datetime import datetime
@@ -6,18 +6,13 @@ from zoneinfo import ZoneInfo
 
 from aiohttp import ClientSSLError
 from aiohttp.client_reqrep import ConnectionKey
-from homeassistant.helpers import issue_registry as ir
 
 from custom_components.ovapi_bus_departures import chb
 from custom_components.ovapi_bus_departures.api import (
     TLS_FAILED,
-    TLS_INSECURE,
-    TLS_OK,
     DutchBusApi,
     OvapiCodeRejected,
 )
-from custom_components.ovapi_bus_departures.const import CONF_ALLOW_INSECURE, DOMAIN
-from custom_components.ovapi_bus_departures.defaults import get_protection
 from custom_components.ovapi_bus_departures.parser import build_view, dedupe_departures, parse_passes
 
 from .chb_data import chb_xml, gz
@@ -35,63 +30,21 @@ def _payload(*codes: str) -> dict:
     return {c: {"Stop": {}, "Passes": {}} for c in codes}
 
 
-# ---------------------------------------------------------------------- 1. TLS fallback
-async def test_insecure_fallback_is_reported_and_cleared(hass):
+# ---------------------------------------------------------------------- 1. TLS (since 1.1.1: no unverified fallback, see test_tls.py)
+async def test_certificate_error_is_never_retried_or_split(hass):
     api = DutchBusApi(hass)
     api.configure(spacing=0, max_errors=10)
-    states: list[str] = []
-    api.on_tls_change = states.append
-    calls: list[bool] = []
+    calls: list[str] = []
 
-    async def fake(session, path, timeout, *, verified=True):
-        calls.append(verified)
-        if verified and len(calls) == 1:
-            raise _ssl_error()
-        return _payload("1")
-
-    api._ovapi_request = fake
-    await api.async_fetch_tpc("1")
-    assert calls == [True, False] and api.tls_state == TLS_INSECURE and states == [TLS_INSECURE]
-    assert api.tls_error and api.tls_since
-    await api.async_fetch_tpc("1")  # within INSECURE_RETRY_AFTER: straight to the unverified session
-    assert calls == [True, False, False]
-    api._insecure_since = -1e9  # retry period over: verified again, and it works now
-    await api.async_fetch_tpc("1")
-    assert calls[-1] is True and api.tls_state == TLS_OK and states == [TLS_INSECURE, TLS_OK] and not api.tls_error
-
-
-async def test_strict_mode_never_skips_verification(hass):
-    api = DutchBusApi(hass)
-    api.configure(spacing=0, max_errors=10, allow_insecure=False)
-    calls: list[bool] = []
-
-    async def fake(session, path, timeout, *, verified=True):
-        calls.append(verified)
+    async def fake(path, timeout):
+        calls.append(path)
         raise _ssl_error()
 
     api._ovapi_request = fake
     result = await api.async_fetch_group(["1", "2"], auto=True)
     assert all(isinstance(v, ClientSSLError) for v in result.values())
-    assert calls == [True]  # no unverified request, no retries, no per-code fallback
+    assert calls == ["tpc/1,2"]  # no second attempt, no retries, no per-code fallback
     assert api.tls_state == TLS_FAILED and api.consecutive_errors == 1
-
-
-async def test_tls_repair_issues(hass):
-    from custom_components.ovapi_bus_departures import _make_tls_handler
-
-    handler = _make_tls_handler(hass)
-    registry = ir.async_get(hass)
-    handler(TLS_INSECURE)
-    assert registry.async_get_issue(DOMAIN, "ovapi_insecure") and not registry.async_get_issue(DOMAIN, "ovapi_tls_failed")
-    handler(TLS_FAILED)
-    assert registry.async_get_issue(DOMAIN, "ovapi_tls_failed") and not registry.async_get_issue(DOMAIN, "ovapi_insecure")
-    handler(TLS_OK)
-    assert not registry.async_get_issue(DOMAIN, "ovapi_tls_failed") and not registry.async_get_issue(DOMAIN, "ovapi_insecure")
-
-
-def test_insecure_fallback_option_defaults_to_on():
-    assert get_protection({})[CONF_ALLOW_INSECURE] is True
-    assert get_protection({CONF_ALLOW_INSECURE: False})[CONF_ALLOW_INSECURE] is False
 
 
 # ---------------------------------------------------------------------- 2. narrowing down a failing combined request

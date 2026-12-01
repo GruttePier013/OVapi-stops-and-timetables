@@ -16,8 +16,9 @@ from typing import Any
 from aiohttp import ClientError, ClientResponseError, ClientSSLError, ClientTimeout
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.util.ssl import SSL_ALPN_HTTP11, create_client_context
 
-from . import chb, const
+from . import chb, const, tls
 from .const import (
     API_BACKOFF_BASE,
     API_BACKOFF_MAX,
@@ -25,7 +26,6 @@ from .const import (
     BATCH_CHUNK,
     CHB_INDEX_MAX_AGE,
     DOMAIN,
-    INSECURE_RETRY_AFTER,
     MAX_DOWNLOAD_BYTES,
     MAX_FALLBACK_REQUESTS,
     MAX_PARALLEL_REQUESTS,
@@ -64,9 +64,9 @@ class OvapiCodeRejected(Exception):
     """A TPC code OVapi recently refused (HTTP 4xx); automatic refreshes skip it for a while."""
 
 
-TLS_OK = "ok"  # certificate verified
-TLS_INSECURE = "insecure"  # certificate error: requests continue without verification (fallback allowed)
-TLS_FAILED = "failed"  # certificate error and the fallback is switched off: OVapi cannot be reached
+TLS_OK = "ok"  # certificate chain verified and issued for ovapi.nl (see tls.py)
+TLS_FAILED = "failed"  # certificate not accepted: OVapi cannot be reached until it is fixed
+TLS_VERIFICATION = "certificate chain + any name under ovapi.nl"  # shown in diagnostics
 
 
 def _is_ssl_error(err: BaseException) -> bool:
@@ -166,17 +166,17 @@ class DutchBusApi:
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
         self.session = async_get_clientsession(hass)  # PDOK / NDOV Loket
-        self._ovapi_session = async_get_clientsession(hass, verify_ssl=False)
+        self._ovapi_ssl: ssl.SSLContext | None = None  # own context, see tls.py; built once in the executor
+        self._ovapi_ssl_lock = asyncio.Lock()
         self.cache_dir = Path(hass.config.path(".storage", DOMAIN))
         self.chb_gz = self.cache_dir / "chb.xml.gz"  # temporary: only while unpacking
         self.psa_gz = self.cache_dir / "chb-psa.xml.gz"
         self.index_path = self.cache_dir / "chb_index.json"  # kept (.storage survives updates)
         self._source_date = ""
-        self._insecure_since: float | None = None  # after an SSL error: no verification until INSECURE_RETRY_AFTER
-        self.allow_insecure = True  # option: may the OVapi certificate check be skipped after a certificate error?
         self.tls_state = TLS_OK
         self.tls_since: float | None = None  # wall clock (time.time) of the last TLS state change, for diagnostics
         self.tls_error = ""
+        self.cert_names: list[str] = []  # DNS names of the last accepted OVapi certificate, for diagnostics
         self.on_tls_change: Callable[[str], None] | None = None  # used for the repair issue
         self._rejected: dict[str, float] = {}  # TPC code -> monotonic time until which it is left out
         self.stats = {"requests": 0, "fallback_requests": 0, "rejected_codes": 0}
@@ -195,13 +195,10 @@ class DutchBusApi:
         self.on_outage_change: Callable[[bool], None] | None = None
 
     # ------------------------------------------------------------------ health / circuit breaker
-    def configure(self, *, spacing: float, max_errors: int, allow_insecure: bool = True) -> None:
+    def configure(self, *, spacing: float, max_errors: int) -> None:
         """Apply the error protection settings and start with a clean state (after a reload)."""
         self.spacing = spacing
         self.max_errors = max_errors
-        self.allow_insecure = allow_insecure
-        if not allow_insecure:
-            self._insecure_since = None  # switched off: the next request verifies the certificate again
         self.tls_state, self.tls_since, self.tls_error = TLS_OK, None, ""
         self._rejected.clear()
         self.consecutive_errors = 0
@@ -355,12 +352,28 @@ class DutchBusApi:
         return _located(doc, canonical_text(doc))
 
     # ------------------------------------------------------------------ OVapi
-    async def _ovapi_request(self, session: Any, path: str, timeout: int, *, verified: bool = True) -> Any:
-        async with session.get(
+    async def _async_ovapi_ssl(self) -> ssl.SSLContext:
+        """The SSL context for OVapi (chain verified, name under ovapi.nl); built once, off the event loop."""
+        if self._ovapi_ssl is None:
+            async with self._ovapi_ssl_lock:
+                if self._ovapi_ssl is None:
+                    self._ovapi_ssl = await self.hass.async_add_executor_job(self._build_ovapi_ssl)
+        return self._ovapi_ssl
+
+    def _build_ovapi_ssl(self) -> ssl.SSLContext:
+        # an independent context (loads the CA bundle = blocking I/O); Home Assistant's shared one stays untouched
+        return tls.apply_ovapi_check(create_client_context(alpn_protocols=SSL_ALPN_HTTP11), self._note_cert_names)
+
+    def _note_cert_names(self, names: list[str]) -> None:
+        self.cert_names = names
+
+    async def _ovapi_request(self, path: str, timeout: int) -> Any:
+        async with self.session.get(
             f"{OVAPI_BASE}/{path}",
             headers=HEADERS,
             timeout=ClientTimeout(total=timeout),
-            allow_redirects=verified,  # never follow redirects on the unverified connection
+            ssl=await self._async_ovapi_ssl(),
+            allow_redirects=False,  # OVapi does not redirect; never follow one away from the checked host
         ) as r:
             r.raise_for_status()
             data = await r.json(content_type=None)
@@ -369,30 +382,19 @@ class DutchBusApi:
         return data
 
     async def _ovapi_get_once(self, path: str, timeout: int) -> Any:
-        """First with certificate verification; only on an SSL error (known issue of v0.ovapi.nl) without.
+        """One OVapi request over a verified connection (see tls.py for why the name check is ``*.ovapi.nl``).
 
-        The unverified session is only ever used for ``OVAPI_BASE`` and never follows redirects. The fallback can
-        be switched off in the options; it is reported through ``tls_state`` (repair issue and diagnostics).
+        There is no fallback without verification: a certificate that is not accepted is reported through
+        ``tls_state`` (repair issue and diagnostics) and is not retried.
         """
         self.stats["requests"] += 1
-        if (
-            self.allow_insecure
-            and self._insecure_since is not None
-            and time.monotonic() - self._insecure_since < INSECURE_RETRY_AFTER
-        ):
-            return await self._ovapi_request(self._ovapi_session, path, timeout, verified=False)
         try:
-            data = await self._ovapi_request(self.session, path, timeout)
+            data = await self._ovapi_request(path, timeout)
         except (ClientSSLError, ssl.SSLError, ssl.CertificateError) as err:
-            if not self.allow_insecure:
-                _LOGGER.warning("OVapi certificate not valid (%s); the insecure fallback is switched off", err)
-                self._set_tls(TLS_FAILED, str(err))
-                raise
-            _LOGGER.warning("OVapi certificate not valid (%s); continuing WITHOUT verification for this host", err)
-            self._insecure_since = time.monotonic()
-            self._set_tls(TLS_INSECURE, str(err))
-            return await self._ovapi_request(self._ovapi_session, path, timeout, verified=False)
-        self._insecure_since = None
+            if self.tls_state != TLS_FAILED:
+                _LOGGER.warning("OVapi certificate not accepted, no departures until it is fixed: %s", err)
+            self._set_tls(TLS_FAILED, str(err))
+            raise
         self._set_tls(TLS_OK)
         return data
 

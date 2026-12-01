@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.1.1]
+### Changed
+- **OVapi is always reached over a verified connection; the fallback without certificate check is gone.** The certificate chain must lead to a trusted authority, be correctly signed and not expired, exactly as before. Only the host name check is wider: the certificate must be issued for `ovapi.nl` or a host below it (`*.ovapi.nl`) instead of exactly `v0.ovapi.nl`. The check runs inside the TLS handshake, before any request (and so before any stop code) is sent.
+- The option *Allow OVapi without certificate check*, the 24-hour retry and the repair issue *OVapi is used without certificate check* are removed. A leftover issue from 1.1.0 is cleared on startup, and the old option disappears from the settings the next time they are saved.
+- When a certificate is not accepted, the repair issue *OVapi certificate not accepted* appears and the warning is logged once instead of on every refresh. Diagnostics show the verification rule and the names in the last accepted certificate.
+- `scripts/capture_ovapi_fixture.py` uses the same check instead of falling back to no verification.
+
+### Why it is built this way
+`v0.ovapi.nl` runs on the same server as `de2.ovapi.nl` and presents that host's certificate. Certificate Transparency logs show that no certificate has listed `v0.ovapi.nl` since May 2024, so the normal host name check always fails. That is a structural problem on OVapi's side, not a temporary outage. The alternatives were all worse:
+- **No verification** (1.1.0's fallback): anyone in the network path can inject fake departures and see which stops you follow. It also showed a repair issue to every user that nobody could fix.
+- **Plain HTTP**: works, but is weaker still. Even passive eavesdroppers can read the traffic.
+- **Using `de2.ovapi.nl` directly**: its certificate is valid, but the API only answers under the name `v0` (HTTP 404).
+- **Pinning `de2.ovapi.nl` or a certificate fingerprint**: `v0` has a DNS TTL of about a minute, so OVapi can move it to another server at any time, and the certificates are renewed every 90 days. Either would break without warning.
+
+Accepting any name under `ovapi.nl` is the best compromise. A trusted authority only issues a certificate for an `ovapi.nl` name to whoever controls that domain, so an attacker would need control over ovapi.nl itself. A failover to another OVapi server, or a certificate renewal, keeps working. When OVapi fixes its certificate, the correct `v0.ovapi.nl` certificate passes as well, with no update needed.
+
 ## [1.1.0]
 ### Added
 - Option *Allow OVapi without certificate check* (Error protection, on by default). While OVapi is used without verification, a repair issue says so; with the option off a certificate error is reported instead of skipped.
