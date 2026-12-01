@@ -50,7 +50,6 @@ MAX_PARALLEL_REQUESTS = 5  # concurrent single-code requests
 BATCH_CHUNK = 40  # TPC-codes per gecombineerd OVapi-verzoek
 FIRST_REFRESH_TIMEOUT = 10  # seconds startup waits at most for the first refresh
 NDOV_OUTDATED_DAYS = 90  # daarna een reparatiemelding: haltebestand opnieuw downloaden
-INSECURE_RETRY_AFTER = 24 * 3600  # after an SSL error at OVapi, only retry with verification after 24 hours
 MAX_FALLBACK_REQUESTS = 12  # extra OVapi requests per refresh to find the code that breaks a combined request
 BAD_CODE_QUARANTINE = 3600  # seconds a TPC code that OVapi rejects (HTTP 4xx) is left out of automatic requests
 REQUEST_TIMEOUT = 30  # grote stations geven grote antwoorden
@@ -89,11 +88,11 @@ ID_SUFFIX = {
     "departure_events": "departure_events",
 }
 ENTITY_ID_PREFIX = "ovapi"
-USER_AGENT = "HomeAssistant-ovapi_bus_departures/1.1.0 (custom integration; OVapi KV78Turbo client)"
+USER_AGENT = "HomeAssistant-ovapi_bus_departures/1.1.1 (custom integration; OVapi KV78Turbo client)"
 STATIC_URL = "/ovapi_bus_departures_static"  # public path for the map logo (entity_picture)
 PDOK_URL = "https://api.pdok.nl/bzk/locatieserver/search/v3_1/free"
 PDOK_SUGGEST_URL = "https://api.pdok.nl/bzk/locatieserver/search/v3_1/suggest"  # also returns spelling corrections
-# v0.ovapi.nl has a mismatching certificate (the YAML sensors also use verify_ssl: false)
+# v0.ovapi.nl presents the certificate of another ovapi.nl host: verified with a widened name check, see tls.py
 OVAPI_BASE = "https://v0.ovapi.nl"
 
 DEFAULT_PROXIMITY_RADIUS = 500  # meters
@@ -121,7 +120,7 @@ CONF_SECTION_PROTECTION = "protection"
 CONF_MAX_ERRORS = "max_errors"  # consecutive errors before a stop pauses automatic refreshes
 CONF_API_MAX_ERRORS = "api_max_errors"  # consecutive API errors before all automatic refreshes pause
 CONF_API_SPACING = "api_spacing"  # seconds between automatic API calls
-CONF_ALLOW_INSECURE = "allow_insecure_ovapi"  # after a certificate error at OVapi: continue without verification
+OBSOLETE_OPTIONS = ("allow_insecure_ovapi",)  # removed in 1.1.1; dropped from the options on the next save
 CONF_ZONE_COOLDOWN = "zone_cooldown"  # minutes the zone must be empty before a new visit starts
 
 DEFAULT_MAX_ERRORS = 5  # per stop
