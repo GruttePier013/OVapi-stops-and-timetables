@@ -64,9 +64,9 @@ class OvapiCodeRejected(Exception):
     """A TPC code OVapi recently refused (HTTP 4xx); automatic refreshes skip it for a while."""
 
 
-TLS_OK = "ok"  # certificate chain verified and issued for ovapi.nl (see tls.py)
+TLS_OK = "ok"  # certificate chain verified and issued for the OVapi operator (see tls.py)
 TLS_FAILED = "failed"  # certificate not accepted: OVapi cannot be reached until it is fixed
-TLS_VERIFICATION = "certificate chain + any name under ovapi.nl"  # shown in diagnostics
+TLS_VERIFICATION = "certificate chain + a name under " + " or ".join(tls.OVAPI_CERT_DOMAINS)  # shown in diagnostics
 
 
 def _is_ssl_error(err: BaseException) -> bool:
@@ -353,7 +353,7 @@ class DutchBusApi:
 
     # ------------------------------------------------------------------ OVapi
     async def _async_ovapi_ssl(self) -> ssl.SSLContext:
-        """The SSL context for OVapi (chain verified, name under ovapi.nl); built once, off the event loop."""
+        """The SSL context for OVapi (chain verified, operator name check); built once, off the event loop."""
         if self._ovapi_ssl is None:
             async with self._ovapi_ssl_lock:
                 if self._ovapi_ssl is None:
@@ -382,7 +382,7 @@ class DutchBusApi:
         return data
 
     async def _ovapi_get_once(self, path: str, timeout: int) -> Any:
-        """One OVapi request over a verified connection (see tls.py for why the name check is ``*.ovapi.nl``).
+        """One OVapi request over a verified connection (see tls.py for why the name check is widened).
 
         There is no fallback without verification: a certificate that is not accepted is reported through
         ``tls_state`` (repair issue and diagnostics) and is not retried.

@@ -567,7 +567,7 @@
     },
     "ovapi_tls_failed": {
       "title": "OVapi certificate not accepted",
-      "description": "The certificate presented by v0.ovapi.nl could not be verified: it is not from a trusted authority, has expired, or is not issued for ovapi.nl. To protect your data no departures are fetched over this connection. This has to be fixed on OVapi's side; the issue disappears by itself on the first refresh that works again. Details are in the diagnostics (OVapi bus departures → ⋮ → Download diagnostics)."
+      "description": "The certificate presented by v0.ovapi.nl could not be verified: it is not from a trusted authority, has expired, or is not issued for OVapi (ovapi.nl or 1313.nl). To protect your data no departures are fetched over this connection. This has to be fixed on OVapi's side; the issue disappears by itself on the first refresh that works again. Details are in the diagnostics (OVapi bus departures → ⋮ → Download diagnostics)."
     }
   },
   "selector": {

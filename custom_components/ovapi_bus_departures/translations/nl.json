@@ -567,7 +567,7 @@
     },
     "ovapi_tls_failed": {
       "title": "Certificaat van OVapi niet geaccepteerd",
-      "description": "Het certificaat van v0.ovapi.nl kon niet worden gecontroleerd: het komt niet van een vertrouwde uitgever, is verlopen, of is niet uitgegeven voor ovapi.nl. Om je gegevens te beschermen worden via deze verbinding geen vertrektijden opgehaald. Dit moet aan de kant van OVapi worden opgelost; de melding verdwijnt vanzelf bij de eerste vernieuwing die weer lukt. Details staan in de diagnostiek (OVapi bus departures → ⋮ → Diagnostiek downloaden)."
+      "description": "Het certificaat van v0.ovapi.nl kon niet worden gecontroleerd: het komt niet van een vertrouwde uitgever, is verlopen, of is niet uitgegeven voor OVapi (ovapi.nl of 1313.nl). Om je gegevens te beschermen worden via deze verbinding geen vertrektijden opgehaald. Dit moet aan de kant van OVapi worden opgelost; de melding verdwijnt vanzelf bij de eerste vernieuwing die weer lukt. Details staan in de diagnostiek (OVapi bus departures → ⋮ → Diagnostiek downloaden)."
     }
   },
   "selector": {
