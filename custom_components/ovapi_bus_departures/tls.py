@@ -1,17 +1,18 @@
-"""Certificate check for OVapi: full chain verification, with the host name check widened to ``ovapi.nl``.
+"""Certificate check for OVapi: full chain verification, with the host name check widened to the operator's domains.
 
-Why: ``v0.ovapi.nl`` runs on the same server as ``de2.ovapi.nl`` and presents that host's certificate. Since
-May 2024 no public certificate lists ``v0.ovapi.nl`` (Certificate Transparency), so the normal host name check
-always fails. The API only answers under the name ``v0``, so connecting to ``de2.ovapi.nl`` instead is no way out
-(HTTP 404), and pinning one host name or fingerprint breaks when OVapi fails over to another server (``v0`` has a
-DNS TTL of about a minute) or renews its 90-day certificates.
+Why: ``v0.ovapi.nl`` is not listed in any certificate since May 2024 (Certificate Transparency). Asked for
+``v0.ovapi.nl``, the server presents its default certificate, which is issued for ``1313.nl`` (the same operator: the
+``v0.ovapi.nl`` certificates of 2023-2024 had CN ``1313.nl`` as well); other OVapi hosts use ``*.ovapi.nl``
+certificates. So the normal host name check always fails. The API only answers under the name ``v0``, so
+connecting to another host name is no way out, and pinning one fingerprint breaks every 90 days (ZeroSSL renewals)
+or when OVapi fails over to another server (``v0`` has a DNS TTL of about a minute).
 
 This check keeps everything except the exact name: the chain must lead to a trusted CA, the signature must be
-valid and the certificate must not be expired. On top of that at least one DNS name in the certificate must be
-``ovapi.nl`` or end in ``.ovapi.nl``. A trusted CA only issues such a certificate to whoever controls that domain,
-so an attacker without control over ovapi.nl cannot pass. The check runs inside the TLS handshake, before any
-request (and so before any TPC code) is sent. When OVapi fixes its certificate, a correct ``v0.ovapi.nl``
-certificate passes as well.
+valid and the certificate must not be expired. On top of that at least one DNS name in the certificate must be one
+of ``OVAPI_CERT_DOMAINS`` or a host below it. A trusted CA only issues such a certificate to whoever controls that
+domain, so an attacker without control over the operator's domains cannot pass. The check runs inside the TLS
+handshake, before any request (and so before any TPC code) is sent. When OVapi fixes its certificate, a correct
+``v0.ovapi.nl`` certificate passes as well.
 
 Standard library only, so ``scripts/capture_ovapi_fixture.py`` can use it without Home Assistant.
 """
@@ -21,15 +22,15 @@ import ssl
 from collections.abc import Callable
 from typing import Any
 
-OVAPI_CERT_DOMAIN = "ovapi.nl"
+OVAPI_CERT_DOMAINS = ("ovapi.nl", "1313.nl")  # operator of OVapi; v0.ovapi.nl presents the 1313.nl certificate
 
 
-def name_in_domain(name: str, domain: str = OVAPI_CERT_DOMAIN) -> bool:
-    """True for ``domain`` itself, any name below it, and wildcards below it (``*.ovapi.nl``)."""
+def name_in_domain(name: str, domains: tuple[str, ...] = OVAPI_CERT_DOMAINS) -> bool:
+    """True for one of ``domains`` itself, any name below it, and wildcards below it (``*.ovapi.nl``)."""
     name = name.strip().lower().rstrip(".")
     if name.startswith("*."):
         name = name[2:]
-    return name == domain or name.endswith("." + domain)
+    return any(name == domain or name.endswith("." + domain) for domain in domains)
 
 
 def dns_names(cert: dict[str, Any] | None) -> list[str]:
@@ -40,9 +41,9 @@ def dns_names(cert: dict[str, Any] | None) -> list[str]:
 def apply_ovapi_check(
     context: ssl.SSLContext,
     on_names: Callable[[list[str]], None] | None = None,
-    domain: str = OVAPI_CERT_DOMAIN,
+    domains: tuple[str, ...] = OVAPI_CERT_DOMAINS,
 ) -> ssl.SSLContext:
-    """Turn a verifying client context into one that accepts any certificate name under ``domain``.
+    """Turn a verifying client context into one that accepts any certificate name under one of ``domains``.
 
     ``context`` must be a fresh context of your own (never Home Assistant's shared, cached one): it is changed
     in place and returned. ``on_names`` receives the certificate's DNS names after every accepted handshake.
@@ -50,9 +51,9 @@ def apply_ovapi_check(
 
     def check(cert: dict[str, Any] | None) -> None:
         names = dns_names(cert)
-        if not any(name_in_domain(name, domain) for name in names):
+        if not any(name_in_domain(name, domains) for name in names):
             raise ssl.SSLCertVerificationError(
-                f"certificate is not issued for {domain} or a host below it (names: {', '.join(names) or '-'})"
+                f"certificate is not issued for {' or '.join(domains)} (names: {', '.join(names) or '-'})"
             )
         if on_names is not None:
             on_names(names)

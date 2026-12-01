@@ -1,4 +1,4 @@
-"""1.1.1: OVapi over a verified connection; the host name check is widened to *.ovapi.nl (see tls.py)."""
+"""1.1.1: OVapi over a verified connection; the host name check is widened to the operator's domains (see tls.py)."""
 import asyncio
 import json
 import socket
@@ -35,6 +35,10 @@ CODE = "99900421"
         ("DE2.OVAPI.NL.", True),
         ("*.ovapi.nl", True),
         ("a.b.ovapi.nl", True),
+        ("1313.nl", True),
+        ("www.1313.nl", True),
+        ("iepenbierferfier.nl", False),
+        ("x1313.nl", False),
         ("notovapi.nl", False),
         ("ovapi.nl.evil.example", False),
         ("evil.example", False),
@@ -53,13 +57,20 @@ def test_dns_names_ignores_other_entries():
 
 
 # ---------------------------------------------------------------------- real TLS handshakes against a local server
+# What v0.ovapi.nl really presents (checked live on 2026-12-01): the operator's default certificate
+LIVE_V0_NAMES = [
+    "1313.nl", "iepenbierferfier.frl", "iepenbierferfier.nl",
+    "www.1313.nl", "www.iepenbierferfier.frl", "www.iepenbierferfier.nl",
+]
 CASES = [
-    ("today: v0 serves the de2 certificate", ["de2.ovapi.nl"], True, True),
+    ("live: v0 serves the 1313.nl certificate", LIVE_V0_NAMES, True, True),
+    ("other OVapi host certificate (de2)", ["de2.ovapi.nl"], True, True),
     ("fixed by OVapi: v0 in the certificate", ["v0.ovapi.nl"], True, True),
     ("main site certificate", ["ovapi.nl", "www.ovapi.nl"], True, True),
     ("shared certificate, as in 2023-2024 (CN 1313.nl)", ["1313.nl", "v0.ovapi.nl"], True, True),
     ("certificate for another domain", ["evil.example"], True, False),
     ("look-alike domain", ["notovapi.nl"], True, False),
+    ("other domain on the same server only", ["iepenbierferfier.nl"], True, False),
     ("right name, untrusted CA", ["de2.ovapi.nl"], False, False),
 ]
 
