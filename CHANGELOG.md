@@ -1,18 +1,30 @@
 # Changelog
 
 ## [1.0.0]
-### Changed
-- Releases are built by a workflow: HACS now installs `ovapi_bus_departures.zip` from the release (smaller and faster than the whole repository), with a `.sha256` checksum next to it.
-- README restructured (contents, features, how it works, troubleshooting, FAQ); Dutch guide in `docs/HANDLEIDING.md`.
-- LICENSE contains the complete MIT text (the liability clause was missing).
+First public release of **OVapi bus departures**: live Dutch bus, tram and metro departures in Home Assistant, from OVapi with stop data from NDOV Loket.
 
-### Added
-- GitHub workflows: ruff and pytest, HACS and hassfest validation, and a one-click *Make release*.
-- Issue templates for bug reports (with a reminder to remove addresses and coordinates) and feature requests.
-- The repository test fails on e-mail addresses and Dutch postcodes in published files, and on any word listed in the local, git-ignored `tests/personal_needles.txt`.
+### Highlights
+- Search stops by place or street on a map, one stop per direction of travel.
+- Stops on the map, with the next departure as the marker's state.
+- Per stop: departures with line and delay, next departure, lines, an optional sensor per line and a *Live departure* indicator.
+- Smart refreshing: nothing is polled by default; refresh by button, schedule, or when a person or device enters the stop's zone.
+- Events for cancelled, delayed and live departures.
+- Actions `refresh` and `get_departures` (with response data).
+- Error protection, repairs and diagnostics, with locations redacted.
+- English interface with a complete Dutch translation.
 
-### Fixed
-- Tests run on Home Assistant 2026.10 (device lookups without the deprecated `async_get_device`, no lingering timer from the blueprint test).
+### Requirements
+Home Assistant 2026.2.0 or newer. No API key or account needed.
+
+### Upgrading
+- From 0.10.x / 0.11.x: update or redownload via HACS and restart. Your stops and settings are kept.
+- From 0.9.x (`ovapi_bustijden`): remove the old integration first and add your stops again (the domain changed).
+
+### Changed since 0.11.1
+- HACS installs `ovapi_bus_departures.zip` from the release, with a `.sha256` checksum next to it.
+- README restructured, Dutch guide in `docs/HANDLEIDING.md`, complete MIT license text.
+- Workflows for tests, HACS and hassfest validation and one-click releases; issue templates.
+- Tests run on Home Assistant 2026.10.
 
 ## [0.11.1]
 ### Added
