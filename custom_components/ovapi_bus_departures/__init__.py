@@ -16,9 +16,8 @@ from homeassistant.helpers import translation
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
 
-from .api import TLS_FAILED, TLS_INSECURE, get_api
+from .api import TLS_FAILED, get_api
 from .const import (
-    CONF_ALLOW_INSECURE,
     CONF_API_MAX_ERRORS,
     CONF_API_SPACING,
     CONF_LINE_SENSORS,
@@ -42,8 +41,8 @@ from .texts import Texts
 _LOGGER = logging.getLogger(__name__)
 ISSUE_NDOV_OUTDATED = "ndov_outdated"
 ISSUE_API_PAUSED = "api_paused"
-ISSUE_OVAPI_INSECURE = "ovapi_insecure"  # certificate error, continuing without verification
-ISSUE_OVAPI_TLS_FAILED = "ovapi_tls_failed"  # certificate error and the fallback is switched off
+ISSUE_OVAPI_INSECURE = "ovapi_insecure"  # up to 1.1.0 (unverified fallback); only deleted, never created now
+ISSUE_OVAPI_TLS_FAILED = "ovapi_tls_failed"  # OVapi certificate not accepted (see tls.py)
 STARTUP_PARALLEL = 5  # at most this many stops fetch at the same time during the first refresh
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -80,21 +79,20 @@ def _make_outage_handler(hass: HomeAssistant, api):
 
 
 def _make_tls_handler(hass: HomeAssistant):
-    """Repair issue while OVapi is used without certificate verification (or cannot be reached because of it)."""
+    """Repair issue while OVapi cannot be reached because its certificate is not accepted."""
 
     def handler(state: str) -> None:
-        for issue, active in ((ISSUE_OVAPI_INSECURE, state == TLS_INSECURE), (ISSUE_OVAPI_TLS_FAILED, state == TLS_FAILED)):
-            if active:
-                ir.async_create_issue(
-                    hass,
-                    DOMAIN,
-                    issue,
-                    is_fixable=False,
-                    severity=ir.IssueSeverity.WARNING,
-                    translation_key=issue,
-                )
-            else:
-                ir.async_delete_issue(hass, DOMAIN, issue)
+        if state == TLS_FAILED:
+            ir.async_create_issue(
+                hass,
+                DOMAIN,
+                ISSUE_OVAPI_TLS_FAILED,
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key=ISSUE_OVAPI_TLS_FAILED,
+            )
+        else:
+            ir.async_delete_issue(hass, DOMAIN, ISSUE_OVAPI_TLS_FAILED)
 
     return handler
 
@@ -105,7 +103,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: DutchBusConfigEntry) -> 
     api.configure(
         spacing=protection[CONF_API_SPACING],
         max_errors=protection[CONF_API_MAX_ERRORS],
-        allow_insecure=protection[CONF_ALLOW_INSECURE],
     )
     api.on_outage_change = _make_outage_handler(hass, api)
     api.on_tls_change = _make_tls_handler(hass)

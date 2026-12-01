@@ -355,14 +355,12 @@
             "data": {
               "max_errors": "Errors before a stop pauses",
               "api_max_errors": "Errors before all automatic calls pause",
-              "api_spacing": "Minimum spacing between automatic calls",
-              "allow_insecure_ovapi": "Allow OVapi without certificate check"
+              "api_spacing": "Minimum spacing between automatic calls"
             },
             "data_description": {
               "max_errors": "After this many consecutive errors a stop stops refreshing automatically (with a repair issue). The Refresh button always works and resumes the stop.",
               "api_max_errors": "After this many consecutive errors (or on HTTP 429) all automatic calls pause for a while; the last data stays visible.",
-              "api_spacing": "Seconds between automatic OVapi calls, even with equal refresh frequencies. Manual refreshes never wait.",
-              "allow_insecure_ovapi": "OVapi (v0.ovapi.nl) has had certificate problems. When on, a certificate error makes the integration continue without verification (only for OVapi, shown as a repair issue). When off, OVapi cannot be reached until the certificate is fixed."
+              "api_spacing": "Seconds between automatic OVapi calls, even with equal refresh frequencies. Manual refreshes never wait."
             }
           }
         }
@@ -567,13 +565,9 @@
       "title": "No departures at stop {name}",
       "description": "OVapi has not returned a single departure for {name} for {days} days. The stop may have been closed, moved or renumbered. Search the stop again under Configure → Search stops and replace this one."
     },
-    "ovapi_insecure": {
-      "title": "OVapi is used without certificate check",
-      "description": "The certificate of v0.ovapi.nl could not be verified, so departures are fetched without verification (only for this host, without redirects). The integration tries a verified connection again after 24 hours. If you prefer no data over unverified data, switch off *Allow OVapi without certificate check* under Configure → Settings → Error protection."
-    },
     "ovapi_tls_failed": {
-      "title": "OVapi certificate is not valid",
-      "description": "The certificate of v0.ovapi.nl could not be verified and the fallback without verification is switched off, so no departures can be fetched. Wait until OVapi fixes the certificate, or switch on *Allow OVapi without certificate check* under Configure → Settings → Error protection."
+      "title": "OVapi certificate not accepted",
+      "description": "The certificate presented by v0.ovapi.nl could not be verified: it is not from a trusted authority, has expired, or is not issued for ovapi.nl. To protect your data no departures are fetched over this connection. This has to be fixed on OVapi's side; the issue disappears by itself on the first refresh that works again. Details are in the diagnostics (OVapi bus departures → ⋮ → Download diagnostics)."
     }
   },
   "selector": {

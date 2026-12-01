@@ -19,7 +19,6 @@ from .api import AddressNotFound, get_api
 from .chb import compass_label, compass_name
 from .const import (
     ADDRESS_RADIUS,
-    CONF_ALLOW_INSECURE,
     CONF_API_MAX_ERRORS,
     CONF_API_SPACING,
     CONF_APPLY_EXISTING,
@@ -64,6 +63,7 @@ from .const import (
     MIN_RADIUS,
     MODES,
     NAME,
+    OBSOLETE_OPTIONS,
     PLACE_RADIUS,
     PREVIEW_MAX_STOPS,
     STREET_RADIUS,
@@ -163,7 +163,6 @@ def _protection_fields(values: dict[str, Any]) -> dict[Any, Any]:
         vol.Required(CONF_MAX_ERRORS, default=p[CONF_MAX_ERRORS]): number(1, 50, 1),
         vol.Required(CONF_API_MAX_ERRORS, default=p[CONF_API_MAX_ERRORS]): number(1, 100, 1),
         vol.Required(CONF_API_SPACING, default=p[CONF_API_SPACING]): number(0, 60, 0.5, "s"),
-        vol.Required(CONF_ALLOW_INSECURE, default=p[CONF_ALLOW_INSECURE]): selector.BooleanSelector(),
     }
 
 
@@ -738,7 +737,10 @@ class DutchBusOptionsFlow(EditStopsMixin, StopFlowMixin, config_entries.OptionsF
         return self._save(**{CONF_STOPS: stops})
 
     def _save(self, **changes: Any):
-        return self.async_create_entry(title="", data={**self.config_entry.options, **changes})
+        data = {**self.config_entry.options, **changes}
+        for key in OBSOLETE_OPTIONS:
+            data.pop(key, None)
+        return self.async_create_entry(title="", data=data)
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None):
         return self.async_show_menu(

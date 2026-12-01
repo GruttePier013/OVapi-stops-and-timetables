@@ -8,6 +8,7 @@ from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceEntry
 
+from .api import TLS_VERIFICATION
 from .const import DOMAIN
 from .coordinator import DutchBusConfigEntry, StopCoordinator
 
@@ -75,8 +76,9 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: DutchBu
                 "paused_for_s": round(data.api.blocked_for),
                 "spacing_s": data.api.spacing,
                 "tls": {
-                    "state": data.api.tls_state,  # ok / insecure (no certificate check) / failed
-                    "insecure_fallback_allowed": data.api.allow_insecure,
+                    "state": data.api.tls_state,  # ok / failed
+                    "verification": TLS_VERIFICATION,
+                    "certificate_names": data.api.cert_names,  # DNS names of the last accepted certificate
                     "since": data.api.tls_since,
                     "error": data.api.tls_error,
                 },
