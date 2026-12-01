@@ -1,12 +1,14 @@
 """1.1.1: OVapi over a verified connection; the host name check is widened to *.ovapi.nl (see tls.py)."""
 import asyncio
+import json
 import socket
 import ssl
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import aiohttp
 import pytest
 import trustme
-from aiohttp import web
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.util.ssl import SSL_ALPN_HTTP11, client_context
@@ -62,42 +64,61 @@ CASES = [
 ]
 
 
-@pytest.fixture
-async def tls_server(socket_enabled):
-    """Start an HTTPS server on 127.0.0.1 with a certificate for ``names``; returns (port, trusted CA file)."""
-    runners = []
-    trusted_ca = trustme.CA()
-    files = []
+class _Handler(BaseHTTPRequestHandler):
+    def do_GET(self):  # noqa: N802 - name required by BaseHTTPRequestHandler
+        body = json.dumps({"host": self.headers.get("Host")}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
-    async def start(names, signed_by_trusted):
+    def log_message(self, *args):
+        pass
+
+
+class _QuietServer(ThreadingHTTPServer):
+    daemon_threads = False  # server_close() joins the request threads: nothing lingers after the test
+
+    def handle_error(self, request, client_address):
+        pass  # a handshake the client refuses is expected in half of the cases
+
+
+@pytest.fixture
+def tls_server(socket_enabled):
+    """Start an HTTPS server on 127.0.0.1 with a certificate for ``names``; returns (port, trusted CA file).
+
+    The server runs in its own thread (not on Home Assistant's event loop): a handshake the client refuses is an
+    expected error on the server side and must not show up as an error of the test's event loop.
+    """
+    trusted_ca = trustme.CA()
+    servers, files = [], []
+
+    def start(names, signed_by_trusted):
         ca = trusted_ca if signed_by_trusted else trustme.CA()
         server_ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
         ca.issue_cert(*names).configure_cert(server_ctx)
-
-        async def handler(request):
-            return web.json_response({"host": request.host})
-
-        app = web.Application()
-        app.router.add_get("/tpc/1", handler)
-        runner = web.AppRunner(app)
-        await runner.setup()
-        site = web.TCPSite(runner, "127.0.0.1", 0, ssl_context=server_ctx)
-        await site.start()
-        runners.append(runner)
+        server = _QuietServer(("127.0.0.1", 0), _Handler)
+        server.socket = server_ctx.wrap_socket(server.socket, server_side=True)
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+        thread.start()
+        servers.append((server, thread))
         cafile = trusted_ca.cert_pem.tempfile()
         files.append(cafile)
-        return site._server.sockets[0].getsockname()[1], cafile.__enter__()
+        return server.server_address[1], cafile.__enter__()
 
     yield start
-    for runner in runners:
-        await runner.cleanup()
+    for server, thread in servers:
+        server.shutdown()
+        thread.join()
+        server.server_close()
     for f in files:
         f.__exit__(None, None, None)
 
 
 @pytest.mark.parametrize(("label", "names", "trusted", "accepted"), CASES, ids=[c[0] for c in CASES])
 async def test_aiohttp_handshake(tls_server, label, names, trusted, accepted):
-    port, cafile = await tls_server(names, trusted)
+    port, cafile = tls_server(names, trusted)
     seen: list[list[str]] = []
     ctx = apply_ovapi_check(ssl.create_default_context(cafile=cafile), seen.append)
     async with aiohttp.ClientSession() as session:
@@ -115,7 +136,7 @@ async def test_aiohttp_handshake(tls_server, label, names, trusted, accepted):
 @pytest.mark.parametrize(("label", "names", "trusted", "accepted"), CASES, ids=[c[0] for c in CASES])
 async def test_blocking_socket_handshake(tls_server, label, names, trusted, accepted):
     """The same rule for blocking sockets (urllib in scripts/capture_ovapi_fixture.py uses wrap_socket)."""
-    port, cafile = await tls_server(names, trusted)
+    port, cafile = tls_server(names, trusted)
     ctx = apply_ovapi_check(ssl.create_default_context(cafile=cafile))
 
     def connect():
