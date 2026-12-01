@@ -1,0 +1,186 @@
+# Changelog
+
+Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+Versions were renumbered for the first public release: the earlier 1.0.0–1.0.3 are now 0.10.0–0.10.3,
+1.1.0–1.1.1 are now 0.11.0–0.11.1, and 1.1.2 became **1.0.0**.
+
+## [1.0.0]
+### Changed
+- Releases are built by a workflow: HACS now installs `ovapi_bus_departures.zip` from the release (smaller and faster than the whole repository), with a `.sha256` checksum next to it.
+- README restructured (contents, features, how it works, troubleshooting, FAQ); Dutch guide in `docs/HANDLEIDING.md`.
+- LICENSE contains the complete MIT text (the liability clause was missing).
+
+### Added
+- GitHub workflows: ruff and pytest, HACS and hassfest validation, and a one-click *Make release*.
+- Issue templates for bug reports (with a reminder to remove addresses and coordinates) and feature requests.
+- The repository test fails on e-mail addresses and Dutch postcodes in published files, and on any word listed in the local, git-ignored `tests/personal_needles.txt`.
+
+### Fixed
+- Tests run on Home Assistant 2026.10 (device lookups without the deprecated `async_get_device`, no lingering timer from the blueprint test).
+
+## [0.11.1]
+### Added
+- Typos in the place or address when searching stops are corrected (fuzzy search and the PDOK spell checker). The field shows the corrected spelling with a note.
+- Devices (`device_tracker`) can be followed for zone visits, next to persons.
+
+### Fixed
+- Zone visits and the distance sensors look at the state of the person or device: `unavailable` and `unknown` no longer keep an old position, and a person at `home` or in a named zone without GPS counts at that zone.
+
+### Changed
+- All personal and location-specific data is removed from tests and test data; the repository test checks this.
+
+## [0.11.0]
+### Added
+- Action `ovapi_bus_departures.get_departures` (with a response): the upcoming departures for a specific stop (device or entity as target) and/or all stops inside a zone, optionally filtered by line, `limit` and `live_only`. It uses the data the stops already have and does not call OVapi.
+- Event entity *Departure events* per stop: `cancelled`, `delayed` and `live`, with line, destination, times and delay as attributes. New setting *Delay that fires a 'delayed' event* (default 5 minutes).
+- Binary sensor *Live departure*: on while at least one upcoming bus is really driving. (The `live` flag was already in the attributes; it is not in the summary text.)
+- `refresh` accepts `entity_id: all`, and devices and areas as target.
+- Repair issue when OVapi returns no departure at all for a stop for 7 days (daytime refreshes); it clears itself when departures return or the stop is removed.
+- Blueprint *OVapi - notify when the bus leaves soon* (`blueprints/automation/ovapi_bus_departures/`).
+- README: examples for the action, events, a Markdown dashboard card and the blueprint.
+- Contract test with an OVapi answer (`tests/fixtures/ovapi_sample.json`, hand-written from the documented format) and `scripts/capture_ovapi_fixture.py` to store a real answer; every `tests/fixtures/ovapi_*.json` is tested automatically.
+
+### Changed
+- New logo and icon (bus at a stop), including a `dark_logo` with light text for dark themes.
+- Changing the TPC codes of a stop keeps its device and entities (the stop key is stored and no longer derived from the first code).
+
+## [0.10.3]
+### Fixed
+- Setup failed on recent Home Assistant versions with `AttributeError: 'RestoreStateData' object has no attribute 'last_states'`. That code only migrated number entities of the old `ovapi_bustijden` domain, which cannot exist in this domain, so it was removed (together with the helper `nearest_option`). Setup no longer touches the restore-state internals.
+
+## [0.10.2]
+### Added
+- Certainty indicator: every departure has a `live` flag (`true` when OVapi reports the vehicle as `DRIVING` or `ARRIVED`, `false` when there is only a timetable time, for example `PLANNED`). It is in the `departures` attribute, on the *Next departure* sensor, and on the line sensors (also in `upcoming`). The *Departures* sensor has `live_count`.
+- Setting *Only live departures count as next departure* (default off). On: departures without a live vehicle are ignored for the states of the stop, the next departure and the line sensors (they show Unknown / No departures); the attribute lists still contain everything.
+
+## [0.10.1]
+### Fixed
+- Line sensors for lines with letters (for example `N74`) got an invalid, upper case entity id; Home Assistant warned this stops working in 2027.2. All entity ids are now slugified as a whole.
+- An unexpected error while processing an OVapi answer is now counted like any other failed refresh (backoff, pause, repair issue) instead of retrying without limit.
+- Unicode digits in a line number (for example `²`) no longer break the line sorting.
+
+### Changed
+- Moving persons no longer rewrite every entity of every stop: only *Persons nearby* and *Distance to person* are written when the proximity changes (fewer state writes and recorder load).
+- A manual refresh (button or action) of the same stop is ignored within 10 seconds of the previous fetch. This stops automations that refresh on a state change of the stop itself from looping against OVapi.
+- Automatic refreshes started by the zone or by an empty stop run as background tasks of the entry and are cancelled when it unloads.
+- When the combined OVapi request fails because the server is down or unreachable, the stop codes are no longer requested one by one (that multiplied the requests during an outage).
+- One failing entity can no longer stop the minute update of the other entities of a stop; a broken translation can no longer break an entity or the config flow.
+- Diagnostics also redact addresses, coordinates and marker positions and fetch the stops in parallel.
+
+### Security
+- TPC codes must be numeric before they are put in a request path; a stop has at most 20 codes.
+- The unverified OVapi connection (certificate problem of `v0.ovapi.nl`) no longer follows redirects.
+- The NDOV Loket stop file: downloads are limited to 200 MB, unpacking to 2 GB (protection against a gzip bomb), and the listing may only point to the host it came from.
+- Names from OVapi/NDOV are escaped before they are shown as Markdown in the config flow.
+- Closing the config flow while the stop file downloads cancels the download and removes the partial file; parallel flows no longer write the same temporary files.
+
+## [0.10.0]
+### Changed (breaking)
+- **The integration is now English** and was renamed: folder and domain `ovapi_bustijden` -> `ovapi_bus_departures`, name *OVapi bus departures*. Home Assistant treats a new domain as a new integration and cannot migrate config entries, entities or history across domains: remove the old integration and add your stops again.
+- The Dutch name stays *OVapi bussen en halteinformatie* (translation title). The action is `ovapi_bus_departures.refresh`; the empty state is `No departures` (`Geen bussen` in Dutch).
+- Dutch is now provided through translations (`translations/nl.json`): entity names, states (`No departures`/`Geen bussen`, `Refresh data`/`Data vernieuwen`), explanations and the stop selection texts follow the Home Assistant language.
+- Every entity id now starts with `ovapi_` and is language-independent: `sensor.ovapi_<stop>_departures`, `sensor.ovapi_<stop>_next_departure`, `button.ovapi_refresh_all_stops`, and so on. Entity names are still translated.
+- All attribute names are English: `departures`, `time`, `planned`, `minutes_until`, `delay_min`, `line`, `destination`, `destinations`, `line_name`, `direction`, `updated`, `data_age_min`, `messages`, `sources`, `line_filter`, `partial`, `missing_codes`, `failed_attempts`, `last_error`, `lines`, `count`, `persons`, `person_entities`, `nearest_m`, `upcoming`, `fetched`, `passes_in_response`, `cancelled`, `sources_ok`, `sources_total`, `explanation`, and so on.
+- The map images are `stop_marker.png` and `stop_unknown.png`; the device name uses `to` for the direction (`Voorbeeldstad, Markt to Station`) and `Stop <code>` as the fallback name.
+- The *Select stops* step is fully translated by your profile language (intro, count, `km from home` / `km van huis`, departure header); the "walking" wording was dropped. A stop without live data shows `⚠️ –`.
+- The old `refresh_stops` action alias was removed; use `ovapi_bus_departures.refresh`.
+- README is English.
+- The *Search stops* step has shorter texts: search by place or address and press Enter, then use the map and marker to pick the zone.
+
+## [0.9.2]
+### Added
+- Setting *Update minutes-until-departure every minute* (default on). Off: entities only update on a refresh or when a bus leaves (fewer state writes).
+- When the last bus has left, the stop refreshes once (daytime 06:00-22:00 only, once per transition, honouring backoff and pause).
+- Attribute `ontbrekende_codes` on *Vertrektijden* when OVapi returns nothing for a TPC code.
+
+### Changed
+- The stop list in the config flow shows a bold warning (⚠️) at the top when it was cut off at 25 directions; the list is still shown.
+- Dynamic texts of the stop selection (departure headers, counts, distance from home, "unknown") now come from the translations (NL/EN) instead of being hard-coded Dutch.
+- Attribute names harmonised to Dutch: *Afstand tot persoon* uses `persoon`, `in_zone`, `naderend`; *Opeenvolgende fouten* uses `gepauzeerd`, `max_fouten`, `laatste_fout`, `api_opeenvolgende_fouten`, `api_gepauzeerd_s`; *Gepauzeerd* uses `opeenvolgende_fouten`, `max_fouten`, `api_gepauzeerd_s`. Update templates that used the old English names.
+- Automatic refreshes of the same stop are at least 60 s apart (manual refreshes always work).
+- The first refresh at startup now honours pacing and the circuit breaker; reloading resets the pacing.
+- Checking TPC codes in the config flow is bundled into combined requests (max 40 codes) and single-code requests run at most 5 at a time.
+- Person updates that only change attributes (battery, accuracy) or move less than 5 m no longer re-evaluate the stops; untracked persons are ignored and stale reference data is cleaned up.
+- The departure list is cached per minute and departed buses are pruned from memory every minute; the number of fetched departures stays in `opgehaald`.
+- The raw OVapi response is no longer kept in memory; diagnostics fetch it when downloaded.
+- Error texts and log lines are English.
+
+## [0.9.1]
+### Added
+- Per stop (edit stop) you can move the marker on the HA map with a map picker. Tick *Reset marker* and submit to reset it. Only the marker moves; distances and zones keep using the real stop position.
+
+### Changed
+- *Vertrektijden* and the per-line sensors now always show all fetched departures. The *Departures in the attribute* setting (default 6) is removed, and the per-line `volgende` attribute lists every further departure with planned time, delay and status (was 3).
+- README reorganised: separate sections for entities, settings, refreshing and error protection, plus a table with the two stop markers (normal and *Data vernieuwen*).
+
+## [0.9.0]
+All improvements from the EnBW Laadpalen integration in one release.
+
+### Added
+- **Error protection** (section in Settings): per-stop exponential backoff (60-900 s); pause after 5 consecutive errors with a repair issue and a *Gepauzeerd* diagnostic entity; API circuit breaker (10 errors or HTTP 429 with `Retry-After`, 60-1800 s, `api_paused` issue); minimum 3 s spacing between automatic calls; startup limited to 5 concurrent stops. Manual refresh always works.
+- **Smarter zone visits:** one refresh on entry (at least 60 s after the previous), then the chosen interval; stop after 10/30/60/120 min or unlimited; cool-down (default 15 min); *Alleen vernieuwen bij naderen* switch (25 m closer); *Afstand tot persoon* sensor.
+- **Defaults** for new stops (one screen on first install, later in Settings) with *Apply to existing stops* (off by default).
+- Action `ovapi_bustijden.refresh` with a target picker and an *Alle haltes vernieuwen* button; `refresh_stops` stays as an alias.
+- Diagnostics (also per device), *Opeenvolgende fouten* diagnostic entity, repair issues cleaned up on unload.
+- `async_remove_config_entry_device`: removing a stop device also removes it from the configuration.
+- Tests for translation placeholders, manifest/hacs.json, services and banned calls; mypy in CI.
+
+### Changed
+- Minimum Home Assistant 2026.2.0 (`hacs.json`); `import_executor` enabled; no deprecated calls; mypy clean.
+- Informational attributes are excluded from the recorder (`MATCH_ALL`); stale data becomes *unknown* and is updated every minute.
+- *Halte op kaart* is a sensor with `latitude`/`longitude` and `entity_picture`, without `location_name`. The *map logo* option stays.
+- `services.yaml` uses only an entity filter (hassfest rejects device filters).
+- Code, comments and docstrings are English; user-facing text stays Dutch.
+
+### Migration
+- The zone settings (interval and stop time) changed from numbers to selects; old values are converted to the nearest option. entity_ids and unique_ids are unchanged.
+- Any leftover `device_tracker` of *Halte op kaart* (a sensor since 0.8) is removed.
+
+### Not tested
+Real map rendering (including the side-menu Map panel), real OVapi/network behaviour, and HACS/GitHub.
+
+## [0.8.3]
+- The OVapi certificate notice (`v0.ovapi.nl`, hostname mismatch) is logged at *info*; verification for that host is still disabled automatically, with a retry after 24 h.
+- Repository moved to `GruttePier013/OVapi-stops-and-timetables`; README shortened for Home Assistant users.
+- All examples are generic (no real places, streets or TPC codes).
+- *Plaatsnaam* is now an address search (PDOK): a place centres the map (2 km), street + place puts the pin on the street (500 m), an address or postcode on that point (250 m). The *Address* and *Coordinates* fields were removed.
+- Distance in the stop list is the distance from home in km (`0,7 km lopen van huis`); the *Afstand tot huis* sensor is calculated live.
+- *Direction in device name* is on by default.
+
+## [0.8.2]
+- Added: *Plaatsnaam* field above the map, a separate *Extra opties* step, recorder-exclude hint in the README.
+- *Halte op kaart* is named after the device and is a diagnostic; *Opgehaalde vertrektijden* counts departures still in the future.
+- Line sensors on by default; *Vernieuwen als in zone* (off by default for stops in the home zone); new logo and stop markers.
+
+## [0.8.1]
+- Added: optional per-line sensors, tram/metro/ferry support, destination filter, configurable zone interval, reconfigure step, diagnostics, `icons.json`, repair issue for an NDOV file older than 90 days.
+- Robustness: last data stays visible after a failed refresh, batched OVapi requests, retries, non-blocking first refresh, one minute timer per stop, SSL verification with fallback.
+- Fixed: loading failed on newer Home Assistant versions (`async_extract_referenced_entity_ids` removed from `helpers.service`).
+
+## [0.8.0]
+- Renamed to **OVapi bussen en halteinformatie** (domain unchanged).
+- Added: action `refresh_stops`, *stop after* setting, configurable stale-data timeout (default 12 h), *Data vernieuwen* state and unknown-stop marker, new logos.
+- **Breaking:** *Halte op kaart* became a sensor (was a device_tracker); the old tracker is removed automatically. Update dashboards.
+
+## [0.7.0]
+- Zone refresh repeats every 2 minutes while a person is in the zone; optional direction in the device name; one checkbox per stop in the results step.
+- *Personen nabij* shows `Geen` or names; the on/off *Persoon nabij* entity was removed.
+
+## [0.6.x]
+- 0.6.2: the re-download tick shows the NDOV file age; dynamic text is always Dutch.
+- 0.6.1: a place name `unknown` from OVapi is ignored in default stop names.
+- 0.6.0: *Lijnen* and *Personen nabij* sensors, map logo, NDOV file age tracking, new result list, codeowner @GruttePier013.
+
+## [0.5.0]
+- Stop source is now the NDOV Loket stop file (CHB); a quay (one direction) becomes one device and TPC codes are verified live.
+- Three-phase config flow with a percentage progress ring; checkbox list right after choosing a zone.
+
+## [0.4.0]
+- Draggable search circle on the map picker; stops added per direction; OpenStreetMap tiles only.
+
+## [0.3.0]
+- GitHub workflows (HACS, hassfest, ruff, pytest), `hacs.json` with `country: NL`, sorted `manifest.json`, repository tests.
+
+## [0.2.0]
+- Correct OVapi endpoint, timezone fix, multiple TPC codes per stop with line filter, refresh schedule per stop, proximity, map in the config flow, NL/EN translations.
