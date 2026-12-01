@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Dutch guide (Nederlandstalige handleiding)
+    url: https://github.com/GruttePier013/OVapi-stops-and-timetables/blob/main/docs/HANDLEIDING.md
+    about: Installation, settings and troubleshooting in Dutch
+  - name: Home Assistant community forum
+    url: https://community.home-assistant.io/
+    about: General questions about Home Assistant and automations

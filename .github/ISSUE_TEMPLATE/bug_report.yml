@@ -1,0 +1,53 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please remove addresses, coordinates and names of persons from logs and diagnostics before you post them.
+  - type: input
+    id: ha-version
+    attributes:
+      label: Home Assistant version
+      placeholder: "2026.11.3"
+    validations:
+      required: true
+  - type: input
+    id: integration-version
+    attributes:
+      label: Integration version
+      placeholder: "v1.0.0"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happens?
+      description: What did you see, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      placeholder: |
+        1. Add stop ...
+        2. ...
+  - type: input
+    id: stop
+    attributes:
+      label: TPC code(s) of the stop
+      description: Optional, but it helps when the problem is with one stop (see the settings of the stop).
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Turn on debug logging (Settings → Devices & services → OVapi bus departures → ⋮ → Enable debug logging), reproduce, then turn it off and paste the relevant part.
+      render: shell
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: Drag the diagnostics file here (⋮ → Download diagnostics). Addresses and coordinates are already redacted.
