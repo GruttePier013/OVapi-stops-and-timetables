@@ -92,7 +92,7 @@ USER_AGENT = "HomeAssistant-ovapi_bus_departures/1.1.1 (custom integration; OVap
 STATIC_URL = "/ovapi_bus_departures_static"  # public path for the map logo (entity_picture)
 PDOK_URL = "https://api.pdok.nl/bzk/locatieserver/search/v3_1/free"
 PDOK_SUGGEST_URL = "https://api.pdok.nl/bzk/locatieserver/search/v3_1/suggest"  # also returns spelling corrections
-# v0.ovapi.nl presents the certificate of another ovapi.nl host: verified with a widened name check, see tls.py
+# v0.ovapi.nl presents the operator's 1313.nl certificate: verified with a widened name check, see tls.py
 OVAPI_BASE = "https://v0.ovapi.nl"
 
 DEFAULT_PROXIMITY_RADIUS = 500  # meters
