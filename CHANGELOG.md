@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.1.0]
 ### Added
 - Option *Allow OVapi without certificate check* (Error protection, on by default). While OVapi is used without verification, a repair issue says so; with the option off a certificate error is reported instead of skipped.
 - Diagnostics: TLS state, TPC codes OVapi currently refuses, and request counters.
