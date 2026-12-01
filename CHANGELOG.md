@@ -1,10 +1,5 @@
 # Changelog
 
-Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-
-Versions were renumbered for the first public release: the earlier 1.0.0–1.0.3 are now 0.10.0–0.10.3,
-1.1.0–1.1.1 are now 0.11.0–0.11.1, and 1.1.2 became **1.0.0**.
-
 ## [1.0.0]
 ### Changed
 - Releases are built by a workflow: HACS now installs `ovapi_bus_departures.zip` from the release (smaller and faster than the whole repository), with a `.sha256` checksum next to it.
