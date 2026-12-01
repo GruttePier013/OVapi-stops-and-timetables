@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+### Added
+- Option *Allow OVapi without certificate check* (Error protection, on by default). While OVapi is used without verification, a repair issue says so; with the option off a certificate error is reported instead of skipped.
+- Diagnostics: TLS state, TPC codes OVapi currently refuses, and request counters.
+
+### Changed
+- When a combined OVapi request is refused, the failing code is found by halving the request (at most 12 extra requests) instead of asking every code separately. A refused code (HTTP 4xx) is left out of automatic refreshes for an hour; a manual refresh tries it again on its own.
+- Certificate errors are no longer retried and never trigger per-code requests.
+- The same journey seen through two TPC codes of one stop is shown once (the live one wins); `TripStopStatus` is normalised to upper case.
+- Stop file (CHB): processed elements are detached from the XML tree and unpacked data is handled per piece, which keeps peak memory low; the metadata file is written atomically and repaired from the index when it does not match.
+
 ## [1.0.0]
 First public release of **OVapi bus departures**: live Dutch bus, tram and metro departures in Home Assistant, from OVapi with stop data from NDOV Loket.
 

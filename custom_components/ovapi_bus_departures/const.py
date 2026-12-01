@@ -51,6 +51,8 @@ BATCH_CHUNK = 40  # TPC-codes per gecombineerd OVapi-verzoek
 FIRST_REFRESH_TIMEOUT = 10  # seconds startup waits at most for the first refresh
 NDOV_OUTDATED_DAYS = 90  # daarna een reparatiemelding: haltebestand opnieuw downloaden
 INSECURE_RETRY_AFTER = 24 * 3600  # after an SSL error at OVapi, only retry with verification after 24 hours
+MAX_FALLBACK_REQUESTS = 12  # extra OVapi requests per refresh to find the code that breaks a combined request
+BAD_CODE_QUARANTINE = 3600  # seconds a TPC code that OVapi rejects (HTTP 4xx) is left out of automatic requests
 REQUEST_TIMEOUT = 30  # grote stations geven grote antwoorden
 # Stop file from NDOV Loket (CHB): the index is refreshed on use after 14 days
 CHB_INDEX_MAX_AGE = 14 * 24 * 3600
@@ -119,6 +121,7 @@ CONF_SECTION_PROTECTION = "protection"
 CONF_MAX_ERRORS = "max_errors"  # consecutive errors before a stop pauses automatic refreshes
 CONF_API_MAX_ERRORS = "api_max_errors"  # consecutive API errors before all automatic refreshes pause
 CONF_API_SPACING = "api_spacing"  # seconds between automatic API calls
+CONF_ALLOW_INSECURE = "allow_insecure_ovapi"  # after a certificate error at OVapi: continue without verification
 CONF_ZONE_COOLDOWN = "zone_cooldown"  # minutes the zone must be empty before a new visit starts
 
 DEFAULT_MAX_ERRORS = 5  # per stop

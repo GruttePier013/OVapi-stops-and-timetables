@@ -21,11 +21,13 @@ from . import chb, const
 from .const import (
     API_BACKOFF_BASE,
     API_BACKOFF_MAX,
+    BAD_CODE_QUARANTINE,
     BATCH_CHUNK,
     CHB_INDEX_MAX_AGE,
     DOMAIN,
     INSECURE_RETRY_AFTER,
     MAX_DOWNLOAD_BYTES,
+    MAX_FALLBACK_REQUESTS,
     MAX_PARALLEL_REQUESTS,
     OVAPI_BASE,
     PDOK_SUGGEST_URL,
@@ -38,6 +40,7 @@ from .const import (
 from .parser import (
     build_view,
     clean_town,
+    dedupe_departures,
     describe_tpc,
     distance_m,
     line_options,
@@ -55,6 +58,19 @@ HEADERS = {"User-Agent": USER_AGENT}  # OVapi asks for a User-Agent
 
 class OvapiBlocked(Exception):
     """Automatic call skipped because the API is paused (circuit breaker open)."""
+
+
+class OvapiCodeRejected(Exception):
+    """A TPC code OVapi recently refused (HTTP 4xx); automatic refreshes skip it for a while."""
+
+
+TLS_OK = "ok"  # certificate verified
+TLS_INSECURE = "insecure"  # certificate error: requests continue without verification (fallback allowed)
+TLS_FAILED = "failed"  # certificate error and the fallback is switched off: OVapi cannot be reached
+
+
+def _is_ssl_error(err: BaseException) -> bool:
+    return isinstance(err, (ClientSSLError, ssl.SSLError, ssl.CertificateError))
 
 
 class AddressNotFound(ValueError):
@@ -157,6 +173,13 @@ class DutchBusApi:
         self.index_path = self.cache_dir / "chb_index.json"  # kept (.storage survives updates)
         self._source_date = ""
         self._insecure_since: float | None = None  # after an SSL error: no verification until INSECURE_RETRY_AFTER
+        self.allow_insecure = True  # option: may the OVapi certificate check be skipped after a certificate error?
+        self.tls_state = TLS_OK
+        self.tls_since: float | None = None  # wall clock (time.time) of the last TLS state change, for diagnostics
+        self.tls_error = ""
+        self.on_tls_change: Callable[[str], None] | None = None  # used for the repair issue
+        self._rejected: dict[str, float] = {}  # TPC code -> monotonic time until which it is left out
+        self.stats = {"requests": 0, "fallback_requests": 0, "rejected_codes": 0}
         self._pending: list[tuple[list[str], asyncio.Future, bool]] = []
         self._flush_task: asyncio.Task | None = None
         # health, circuit breaker and pacing of automatic calls (manual calls and the config flow bypass them)
@@ -172,10 +195,15 @@ class DutchBusApi:
         self.on_outage_change: Callable[[bool], None] | None = None
 
     # ------------------------------------------------------------------ health / circuit breaker
-    def configure(self, *, spacing: float, max_errors: int) -> None:
+    def configure(self, *, spacing: float, max_errors: int, allow_insecure: bool = True) -> None:
         """Apply the error protection settings and start with a clean state (after a reload)."""
         self.spacing = spacing
         self.max_errors = max_errors
+        self.allow_insecure = allow_insecure
+        if not allow_insecure:
+            self._insecure_since = None  # switched off: the next request verifies the certificate again
+        self.tls_state, self.tls_since, self.tls_error = TLS_OK, None, ""
+        self._rejected.clear()
         self.consecutive_errors = 0
         self._blocked_until = 0.0
         self._was_outage = False
@@ -235,6 +263,42 @@ class DutchBusApi:
             if wait > 0:
                 await asyncio.sleep(wait)
             self._last_call = time.monotonic()
+
+    def _set_tls(self, state: str, error: str = "") -> None:
+        if error:
+            self.tls_error = error
+        if state == self.tls_state:
+            return
+        self.tls_state, self.tls_since = state, time.time()
+        if state == TLS_OK:
+            self.tls_error = ""
+        if self.on_tls_change:
+            self.on_tls_change(state)
+
+    def _is_rejected(self, code: str) -> bool:
+        until = self._rejected.get(code)
+        if until is None:
+            return False
+        if time.monotonic() >= until:
+            del self._rejected[code]
+            return False
+        return True
+
+    def _note_single(self, code: str, result: Any) -> None:
+        """Remember a code that OVapi refuses on its own (HTTP 4xx other than 429); forget it once it works."""
+        if isinstance(result, ClientResponseError) and 400 <= result.status < 500 and result.status != 429:
+            if code not in self._rejected:
+                self.stats["rejected_codes"] += 1
+                _LOGGER.warning("OVapi refuses TPC code %s (HTTP %s); automatic refreshes skip it for a while", code, result.status)
+            self._rejected[code] = time.monotonic() + BAD_CODE_QUARANTINE
+        elif not isinstance(result, BaseException):
+            self._rejected.pop(code, None)
+
+    @property
+    def rejected_codes(self) -> dict[str, int]:
+        """Codes currently left out of automatic requests, with the seconds remaining (diagnostics)."""
+        now = time.monotonic()
+        return {c: round(t - now) for c, t in self._rejected.items() if t > now}
 
     # ------------------------------------------------------------------ PDOK
     async def _pdok_free(self, query: str, rows: int = 5) -> list[dict[str, Any]]:
@@ -305,20 +369,37 @@ class DutchBusApi:
         return data
 
     async def _ovapi_get_once(self, path: str, timeout: int) -> Any:
-        """First with certificate verification; only on an SSL error (known issue of v0.ovapi.nl) without."""
-        if self._insecure_since is not None and time.monotonic() - self._insecure_since < INSECURE_RETRY_AFTER:
+        """First with certificate verification; only on an SSL error (known issue of v0.ovapi.nl) without.
+
+        The unverified session is only ever used for ``OVAPI_BASE`` and never follows redirects. The fallback can
+        be switched off in the options; it is reported through ``tls_state`` (repair issue and diagnostics).
+        """
+        self.stats["requests"] += 1
+        if (
+            self.allow_insecure
+            and self._insecure_since is not None
+            and time.monotonic() - self._insecure_since < INSECURE_RETRY_AFTER
+        ):
             return await self._ovapi_request(self._ovapi_session, path, timeout, verified=False)
         try:
             data = await self._ovapi_request(self.session, path, timeout)
         except (ClientSSLError, ssl.SSLError, ssl.CertificateError) as err:
-            _LOGGER.info("OVapi certificate not verified (%s); verification is skipped for this host", err)
+            if not self.allow_insecure:
+                _LOGGER.warning("OVapi certificate not valid (%s); the insecure fallback is switched off", err)
+                self._set_tls(TLS_FAILED, str(err))
+                raise
+            _LOGGER.warning("OVapi certificate not valid (%s); continuing WITHOUT verification for this host", err)
             self._insecure_since = time.monotonic()
+            self._set_tls(TLS_INSECURE, str(err))
             return await self._ovapi_request(self._ovapi_session, path, timeout, verified=False)
         self._insecure_since = None
+        self._set_tls(TLS_OK)
         return data
 
     @staticmethod
     def _transient(err: BaseException) -> bool:
+        if _is_ssl_error(err):
+            return False  # a certificate problem does not go away by retrying a second later
         if isinstance(err, ClientResponseError):
             return err.status >= 500  # 429 is not retried: the circuit breaker handles rate limiting
         return isinstance(err, (ClientError, TimeoutError, asyncio.TimeoutError))
@@ -393,8 +474,21 @@ class DutchBusApi:
                 return
         all_codes = list(dict.fromkeys(c for codes, _, _ in pending for c in codes))
         results: dict[str, Any] = {}
-        for i in range(0, len(all_codes), BATCH_CHUNK):
-            chunk = all_codes[i : i + BATCH_CHUNK]
+        # Codes OVapi recently refused stay out of the combined request, so one bad code cannot break it every time.
+        # Automatic refreshes skip them; a manual refresh asks for each of them on its own (and may clear them).
+        rejected = [c for c in all_codes if self._is_rejected(c)]
+        if rejected:
+            if automatic:
+                for c in rejected:
+                    results[c] = OvapiCodeRejected(f"OVapi refused TPC code {c}; skipped for another {self.rejected_codes.get(c, 0)} s")
+            else:
+                singles = await self.async_fetch_many(rejected)
+                for c, res in singles.items():
+                    self._note_single(c, res)
+                results.update(singles)
+        codes = [c for c in all_codes if c not in results]
+        for i in range(0, len(codes), BATCH_CHUNK):
+            chunk = codes[i : i + BATCH_CHUNK]
             try:
                 payload = await self.async_fetch_tpcs(chunk, retries=2)
                 results.update(dict.fromkeys(chunk, payload))
@@ -404,21 +498,52 @@ class DutchBusApi:
                     self._record_failure(self._retry_after(err))
                     results.update(dict.fromkeys(chunk, err))
                     continue
-                if len(chunk) == 1 or self._transient(err):
+                if self._transient(err) or _is_ssl_error(err):
                     # a failing or unreachable server: asking per code would only multiply the requests
                     results.update(dict.fromkeys(chunk, err))
                     self._record_failure()
                     continue
-                _LOGGER.debug("Combined request failed (%s), retrying per code", err)
-                singles = await self.async_fetch_many(chunk, retries=1)
-                results.update(singles)
-                if all(isinstance(v, BaseException) for v in singles.values()):
-                    self._record_failure(next((self._retry_after(v) for v in singles.values() if self._retry_after(v)), None))
+                _LOGGER.debug("Combined request failed (%s), narrowing down the failing code", err)
+                found = await self._split(chunk, err, [MAX_FALLBACK_REQUESTS])
+                results.update(found)
+                if all(isinstance(v, BaseException) for v in found.values()):
+                    self._record_failure(next((self._retry_after(v) for v in found.values() if self._retry_after(v)), None))
                 else:
                     self._record_success()
-        for codes, future, _ in pending:
+        for codes_, future, _ in pending:
             if not future.done():
-                future.set_result({c: results[c] for c in codes})
+                future.set_result({c: results[c] for c in codes_})
+
+    async def _split(self, codes: list[str], err: BaseException, budget: list[int]) -> dict[str, Any]:
+        """Find the code(s) that break a combined request by halving it (``budget``: extra requests left).
+
+        With one bad code among 40 this costs about a dozen requests instead of 40 single ones. A code that fails
+        on its own is remembered (``_note_single``); codes left over when the budget runs out keep ``err``.
+        """
+        if len(codes) == 1:
+            self._note_single(codes[0], err)
+            return {codes[0]: err}
+        out: dict[str, Any] = {}
+        mid = len(codes) // 2
+        for half in (codes[:mid], codes[mid:]):
+            if budget[0] <= 0:
+                out.update(dict.fromkeys(half, err))
+                continue
+            budget[0] -= 1
+            self.stats["fallback_requests"] += 1
+            try:
+                payload = await self.async_fetch_tpcs(half)
+            except Exception as sub_err:  # noqa: BLE001
+                if self._retry_after(sub_err) is not None or self._transient(sub_err) or _is_ssl_error(sub_err):
+                    budget[0] = 0  # the server itself is in trouble now: stop narrowing down
+                    out.update(dict.fromkeys(half, sub_err))
+                else:
+                    out.update(await self._split(half, sub_err, budget))
+            else:
+                out.update(dict.fromkeys(half, payload))
+                for c in half:
+                    self._rejected.pop(c, None)
+        return out
 
     @staticmethod
     def _fail_all(pending: list[tuple[list[str], asyncio.Future, bool]], err: Exception) -> None:
@@ -593,6 +718,11 @@ class DutchBusApi:
     ) -> list[dict[str, Any]]:
         def find() -> list[dict[str, Any]]:
             index = json.loads(self.index_path.read_text(encoding="utf-8"))
+            try:
+                if chb.ensure_meta(self.index_path, index):
+                    _LOGGER.info("Metadata of the stop file did not match the index and was repaired")
+            except OSError as err:  # best effort: the search itself does not depend on it
+                _LOGGER.debug("Repairing the stop file metadata failed: %s", err)
             return chb.find_quays(index, lat, lon, radius, modes=modes)
 
         return await self.hass.async_add_executor_job(find)
@@ -618,7 +748,7 @@ class DutchBusApi:
             progress(0.1)
         codes = list(dict.fromkeys(c for q in quays for c in q["tpc_candidates"]))
         info: dict[str, Any] = {}
-        views: dict[str, list[dict[str, Any]]] = {}
+        deps_of: dict[str, list[dict[str, Any]]] = {}
         lines_of: dict[str, dict[str, str]] = {}
         chunks = [codes[i : i + 40] for i in range(0, len(codes), 40)]
         for n, chunk in enumerate(chunks, start=1):
@@ -630,9 +760,8 @@ class DutchBusApi:
             for c in chunk:
                 info[c] = describe_tpc(c, payload)
                 if info[c]:
-                    deps = parse_passes(payload, c, tz)
-                    views[c] = build_view(deps, now)
-                    lines_of[c] = line_options(deps)
+                    deps_of[c] = parse_passes(payload, c, tz)
+                    lines_of[c] = line_options(deps_of[c])
             if progress:
                 progress(0.1 + 0.9 * n / len(chunks))
 
@@ -643,7 +772,7 @@ class DutchBusApi:
             if not valid:
                 skipped += 1
                 continue
-            view = sorted(chain.from_iterable(views[c] for c in valid), key=lambda d: d["exp"])
+            view = build_view(dedupe_departures(chain.from_iterable(deps_of[c] for c in valid)), now)
             lines: dict[str, str] = {}
             for c in valid:
                 lines.update({k: v for k, v in lines_of[c].items() if k not in lines})
@@ -674,4 +803,4 @@ class DutchBusApi:
         for code, res in results.items():
             if not isinstance(res, BaseException):
                 departures += parse_passes(res, code, tz)
-        return line_options(departures)
+        return line_options(dedupe_departures(departures))

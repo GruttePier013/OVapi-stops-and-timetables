@@ -16,8 +16,9 @@ from homeassistant.helpers import translation
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
 
-from .api import get_api
+from .api import TLS_FAILED, TLS_INSECURE, get_api
 from .const import (
+    CONF_ALLOW_INSECURE,
     CONF_API_MAX_ERRORS,
     CONF_API_SPACING,
     CONF_LINE_SENSORS,
@@ -41,6 +42,8 @@ from .texts import Texts
 _LOGGER = logging.getLogger(__name__)
 ISSUE_NDOV_OUTDATED = "ndov_outdated"
 ISSUE_API_PAUSED = "api_paused"
+ISSUE_OVAPI_INSECURE = "ovapi_insecure"  # certificate error, continuing without verification
+ISSUE_OVAPI_TLS_FAILED = "ovapi_tls_failed"  # certificate error and the fallback is switched off
 STARTUP_PARALLEL = 5  # at most this many stops fetch at the same time during the first refresh
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -76,12 +79,38 @@ def _make_outage_handler(hass: HomeAssistant, api):
     return handler
 
 
+def _make_tls_handler(hass: HomeAssistant):
+    """Repair issue while OVapi is used without certificate verification (or cannot be reached because of it)."""
+
+    def handler(state: str) -> None:
+        for issue, active in ((ISSUE_OVAPI_INSECURE, state == TLS_INSECURE), (ISSUE_OVAPI_TLS_FAILED, state == TLS_FAILED)):
+            if active:
+                ir.async_create_issue(
+                    hass,
+                    DOMAIN,
+                    issue,
+                    is_fixable=False,
+                    severity=ir.IssueSeverity.WARNING,
+                    translation_key=issue,
+                )
+            else:
+                ir.async_delete_issue(hass, DOMAIN, issue)
+
+    return handler
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: DutchBusConfigEntry) -> bool:
     protection = get_protection(entry.options)
     api = get_api(hass)
-    api.configure(spacing=protection[CONF_API_SPACING], max_errors=protection[CONF_API_MAX_ERRORS])
+    api.configure(
+        spacing=protection[CONF_API_SPACING],
+        max_errors=protection[CONF_API_MAX_ERRORS],
+        allow_insecure=protection[CONF_ALLOW_INSECURE],
+    )
     api.on_outage_change = _make_outage_handler(hass, api)
-    ir.async_delete_issue(hass, DOMAIN, ISSUE_API_PAUSED)  # fresh state after a reload
+    api.on_tls_change = _make_tls_handler(hass)
+    for issue in (ISSUE_API_PAUSED, ISSUE_OVAPI_INSECURE, ISSUE_OVAPI_TLS_FAILED):
+        ir.async_delete_issue(hass, DOMAIN, issue)  # fresh state after a reload
     stops = get_stops(entry)
     texts = Texts(await translation.async_get_translations(hass, hass.config.language, "exceptions", [DOMAIN]))
 
@@ -173,8 +202,10 @@ async def _async_check_ndov_age(hass: HomeAssistant, api) -> None:
 async def async_unload_entry(hass: HomeAssistant, entry: DutchBusConfigEntry) -> bool:
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
-        get_api(hass).on_outage_change = None  # no callback into an unloaded entry
-        ir.async_delete_issue(hass, DOMAIN, ISSUE_API_PAUSED)
+        api = get_api(hass)
+        api.on_outage_change = api.on_tls_change = None  # no callback into an unloaded entry
+        for issue in (ISSUE_API_PAUSED, ISSUE_OVAPI_INSECURE, ISSUE_OVAPI_TLS_FAILED):
+            ir.async_delete_issue(hass, DOMAIN, issue)
         for key in entry.runtime_data.coordinators:  # no stale 'stop paused' repair issues
             ir.async_delete_issue(hass, DOMAIN, issue_id(key))
     return unloaded

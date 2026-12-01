@@ -355,12 +355,14 @@
             "data": {
               "max_errors": "Fouten voordat een halte pauzeert",
               "api_max_errors": "Fouten voordat alle automatische aanroepen pauzeren",
-              "api_spacing": "Minimale tussenruimte tussen automatische aanroepen"
+              "api_spacing": "Minimale tussenruimte tussen automatische aanroepen",
+              "allow_insecure_ovapi": "OVapi zonder certificaatcontrole toestaan"
             },
             "data_description": {
               "max_errors": "Na dit aantal opeenvolgende fouten stopt een halte met automatisch verversen (met een reparatiemelding). De knop Vernieuwen werkt altijd en hervat de halte.",
               "api_max_errors": "Na dit aantal opeenvolgende fouten (of bij HTTP 429) pauzeren alle automatische aanroepen tijdelijk; de laatste gegevens blijven zichtbaar.",
-              "api_spacing": "Seconden tussen automatische OVapi-aanroepen, ook bij gelijke vernieuwingsfrequenties. Handmatig vernieuwen wacht nooit."
+              "api_spacing": "Seconden tussen automatische OVapi-aanroepen, ook bij gelijke vernieuwingsfrequenties. Handmatig vernieuwen wacht nooit.",
+              "allow_insecure_ovapi": "OVapi (v0.ovapi.nl) heeft vaker certificaatproblemen gehad. Staat dit aan, dan gaat de integratie bij een certificaatfout verder zonder controle (alleen voor OVapi, zichtbaar als reparatiemelding). Staat het uit, dan is OVapi onbereikbaar tot het certificaat hersteld is."
             }
           }
         }
@@ -564,6 +566,14 @@
     "stop_no_departures": {
       "title": "Geen vertrektijden bij halte {name}",
       "description": "OVapi heeft al {days} dagen geen enkel vertrek teruggegeven voor {name}. De halte is mogelijk opgeheven, verplaatst of hernummerd. Zoek de halte opnieuw onder Configureren → Haltes zoeken en vervang deze."
+    },
+    "ovapi_insecure": {
+      "title": "OVapi wordt gebruikt zonder certificaatcontrole",
+      "description": "Het certificaat van v0.ovapi.nl kon niet worden gecontroleerd, daarom worden vertrektijden zonder controle opgehaald (alleen voor deze host, zonder doorverwijzingen). Na 24 uur probeert de integratie opnieuw een gecontroleerde verbinding. Heb je liever geen gegevens dan ongecontroleerde, zet dan *OVapi zonder certificaatcontrole toestaan* uit onder Configureren → Instellingen → Foutbeveiliging."
+    },
+    "ovapi_tls_failed": {
+      "title": "Certificaat van OVapi is ongeldig",
+      "description": "Het certificaat van v0.ovapi.nl kon niet worden gecontroleerd en de terugval zonder controle staat uit, dus er kunnen geen vertrektijden worden opgehaald. Wacht tot OVapi het certificaat herstelt, of zet *OVapi zonder certificaatcontrole toestaan* aan onder Configureren → Instellingen → Foutbeveiliging."
     }
   },
   "selector": {

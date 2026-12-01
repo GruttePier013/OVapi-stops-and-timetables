@@ -7,7 +7,8 @@ can be tested in isolation. The rules come from the proven template sensors
 * OVapi delivers local times without a timezone ("2026-10-21T14:05:00").
 * Only departure times count (``ExpectedDepartureTime``); passes without a
   departure time (terminus, arrival only) are ignored.
-* ``TripStopStatus == CANCEL`` is not shown.
+* ``TripStopStatus == CANCEL`` is not shown (status values are normalised to upper case).
+* One stop can have several TPC codes; the same journey seen through two codes is shown once.
 * A bus stays visible for 30 seconds after departure.
 * The line filter compares line numbers as text.
 """
@@ -117,6 +118,27 @@ def describe_tpc(code: str, payload: Any) -> dict[str, Any] | None:
     }
 
 
+def normalize_status(value: Any) -> str:
+    """'cancel ' / 'Cancel' / None -> 'CANCEL' / 'CANCEL' / '' (OVapi documents upper case, but be lenient)."""
+    return str(value).strip().upper() if value is not None else ""
+
+
+def dedupe_departures(departures: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Drop the same journey seen through several TPC codes of one stop.
+
+    The OVapi pass key (``journey_id``) identifies the journey (operator, day, line, journey number), not the
+    timing point; together with the planned time it marks one call at the stop. A loop line that passes the
+    stop twice has two planned times and stays twice. Of two copies the live one wins, otherwise the first.
+    """
+    out: dict[tuple[str, float], dict[str, Any]] = {}
+    for d in departures:
+        key = (d["journey_id"], d["planned"].timestamp())
+        kept = out.get(key)
+        if kept is None or d["status"] in LIVE_STATUSES and kept["status"] not in LIVE_STATUSES:
+            out[key] = d
+    return list(out.values())
+
+
 def parse_passes(payload: Any, tpc: str, tz: tzinfo) -> list[dict[str, Any]]:
     """Flatten ``payload[tpc]['Passes']`` into departure dicts."""
     obj = payload.get(tpc) if isinstance(payload, dict) else None
@@ -141,7 +163,7 @@ def parse_passes(payload: Any, tpc: str, tz: tzinfo) -> list[dict[str, Any]]:
                 "planned": planned or expected,
                 "line": str(p.get("LinePublicNumber") or ""),
                 "destination": p.get("DestinationName50") or p.get("DestinationName") or "",
-                "status": p.get("TripStopStatus") or "",
+                "status": normalize_status(p.get("TripStopStatus")),
                 "linename": p.get("LineName") or "",
                 "direction": str(p.get("LineDirection") or ""),
             }
