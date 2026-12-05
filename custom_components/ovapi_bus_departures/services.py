@@ -105,6 +105,9 @@ def _shape(d: dict[str, Any], stop: str) -> dict[str, Any]:
         "delay_min": d["delay_min"],
         "status": d["status"],
         "live": d["live"],
+        "transport_type": d.get("transport_type", ""),
+        "wheelchair_accessible": d.get("wheelchair_accessible"),
+        "journey_id": d.get("journey_id", ""),
     }
 
 
