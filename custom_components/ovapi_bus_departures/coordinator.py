@@ -162,6 +162,8 @@ class StopCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_manual_refresh(self) -> None:
         """Manual refresh (button, action): bypasses pause, backoff and pacing; success resumes a paused stop.
 
+        It does not bypass an OVapi rate limit (HTTP 429): until its ``Retry-After`` has passed nothing is sent.
+
         A short minimum gap protects OVapi (and the stop) against automations that call this in a loop,
         for example one triggered by the state change that a refresh itself causes.
         """

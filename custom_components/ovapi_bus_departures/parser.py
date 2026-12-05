@@ -118,6 +118,12 @@ def describe_tpc(code: str, payload: Any) -> dict[str, Any] | None:
     }
 
 
+def wheelchair_accessible(value: Any) -> bool | None:
+    """OVapi ``WheelChairAccessible``: ``ACCESSIBLE`` -> True, ``NOTACCESSIBLE`` -> False, anything else -> None."""
+    text = str(value).strip().upper() if value is not None else ""
+    return {"ACCESSIBLE": True, "NOTACCESSIBLE": False}.get(text)
+
+
 def normalize_status(value: Any) -> str:
     """'cancel ' / 'Cancel' / None -> 'CANCEL' / 'CANCEL' / '' (OVapi documents upper case, but be lenient)."""
     return str(value).strip().upper() if value is not None else ""
@@ -166,6 +172,8 @@ def parse_passes(payload: Any, tpc: str, tz: tzinfo) -> list[dict[str, Any]]:
                 "status": normalize_status(p.get("TripStopStatus")),
                 "linename": p.get("LineName") or "",
                 "direction": str(p.get("LineDirection") or ""),
+                "transport_type": str(p.get("TransportType") or "").strip().lower(),
+                "wheelchair_accessible": wheelchair_accessible(p.get("WheelChairAccessible")),
             }
         )
     return out
@@ -209,6 +217,9 @@ def build_view(
                 "tpc": d["tpc"],
                 "line_name": d.get("linename", ""),
                 "direction": d.get("direction", ""),
+                "transport_type": d.get("transport_type", ""),
+                "wheelchair_accessible": d.get("wheelchair_accessible"),
+                "journey_id": d.get("journey_id", ""),
             }
         )
     items.sort(key=lambda x: x["exp"])

@@ -74,6 +74,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: DutchBu
                 "consecutive_errors": data.api.consecutive_errors,
                 "outage": data.api.outage,
                 "paused_for_s": round(data.api.blocked_for),
+                "rate_limited_for_s": round(data.api.rate_limited_for),
                 "spacing_s": data.api.spacing,
                 "tls": {
                     "state": data.api.tls_state,  # ok / failed
