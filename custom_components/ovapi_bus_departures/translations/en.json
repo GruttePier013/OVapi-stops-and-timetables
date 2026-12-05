@@ -559,7 +559,7 @@
     },
     "api_paused": {
       "title": "OVapi is paused for a while",
-      "description": "After {errors} consecutive errors (or a 'too many requests' answer) automatic calls are paused temporarily. The last known departures stay visible. The integration retries by itself; refreshing manually always works."
+      "description": "After {errors} consecutive errors (or a 'too many requests' answer) automatic calls are paused temporarily. The last known departures stay visible. The integration retries by itself and refreshing manually works, except after a 'too many requests' answer: then nothing at all is sent to OVapi until the waiting time it asked for has passed (at most 30 minutes)."
     },
     "stop_no_departures": {
       "title": "No departures at stop {name}",
