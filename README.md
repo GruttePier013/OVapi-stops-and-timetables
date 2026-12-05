@@ -9,70 +9,128 @@
 
 <p align="center">
   Live departure times of <b>Dutch buses</b> (optionally trams, metros and ferries) in Home Assistant, via <a href="https://v0.ovapi.nl">OVapi</a>.<br>
-  Stops on the map, delays and cancellations, and refreshing only when you are on your way.
+  Find stops on a map, see delays and cancellations, and refresh only when you are on your way.
 </p>
 
 <p align="center">
   <a href="https://github.com/GruttePier013/OVapi-stops-and-timetables/releases"><img src="https://img.shields.io/github/v/release/GruttePier013/OVapi-stops-and-timetables" alt="Release"></a>
   <a href="https://github.com/hacs/integration"><img src="https://img.shields.io/badge/HACS-Custom-41BDF5.svg" alt="HACS Custom"></a>
+  <a href="https://github.com/GruttePier013/OVapi-stops-and-timetables/actions/workflows/validate.yml"><img src="https://github.com/GruttePier013/OVapi-stops-and-timetables/actions/workflows/validate.yml/badge.svg" alt="Validate"></a>
+  <a href="https://github.com/GruttePier013/OVapi-stops-and-timetables/actions/workflows/test.yml"><img src="https://github.com/GruttePier013/OVapi-stops-and-timetables/actions/workflows/test.yml/badge.svg" alt="Test"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2026.2%2B-blue.svg" alt="Home Assistant 2026.2+">
   <img src="https://img.shields.io/badge/IoT%20class-cloud%20polling-orange.svg" alt="Cloud polling">
+  <a href="https://analytics.home-assistant.io/custom_integrations.json"><img src="https://img.shields.io/badge/dynamic/json?url=https://analytics.home-assistant.io/custom_integrations.json&query=$.ovapi_bus_departures.total&label=Usage&suffix=%20installs&cacheSeconds=15600" alt="Installs"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/GruttePier013/OVapi-stops-and-timetables" alt="MIT"></a>
 </p>
 
 <p align="center">
+  <a href="#step-1-install"><b>Install</b></a> ·
+  <a href="#stop-on-the-map"><b>Stop on the map</b></a> ·
+  <a href="#disclaimer-and-use-of-the-ovapi-data"><b>Disclaimer</b></a> ·
   🇳🇱 <a href="docs/HANDLEIDING.md"><b>Nederlandstalige handleiding</b></a> ·
   📋 <a href="CHANGELOG.md">Changelog</a> ·
   🧩 <a href="blueprints/automation/ovapi_bus_departures/bus_leaves_soon.yaml">Blueprint</a>
 </p>
 
+> [!IMPORTANT]
+> **Unofficial integration.** It reads the free, community-run OVapi service. OVapi offers it without any
+> guarantee, asks every client to keep the load low, and says that the GOVI licence applies to the data
+> and that you may not store it for more than 30 minutes. Use it for personal, non-commercial purposes
+> and at your own risk. Read the [disclaimer](#disclaimer-and-use-of-the-ovapi-data) before you install.
+
+---
+
+## Features
+
+- 🗺️ **Stops on the map:** each stop is a marker (*Stop on map* sensor) with the next bus as its state; the
+  marker changes when the data is stale (see [Stop on the map](#stop-on-the-map)).
+- 🔍 **Search stops** by place or street on a map, one stop per direction of travel. Typos are corrected.
+- 🚌 **Per stop:** departures with delay and line, next departure, lines, an optional sensor per line, and a
+  *Live departure* indicator.
+- ♿ **Per departure:** transport type, wheelchair accessibility and the OVapi journey id, when the operator
+  sends them.
+- 📍 **Smart refreshing:** nothing is polled by default; refresh by button, schedule, or automatically when a
+  person or device enters the stop's zone.
+- 🔔 **Events** for cancelled, delayed and live buses.
+- ⚙️ **Actions** `refresh` and `get_departures` (with a response, no extra OVapi call).
+- 🛡️ **Gentle on OVapi:** stops are combined into few requests, automatic calls are spaced out, with
+  back-off per stop, a global pause on repeated errors, and full respect for HTTP 429 rate limits.
+- 🩺 **Repairs and diagnostics** (locations redacted).
+- 🌍 English interface with a complete Dutch translation.
+- ✅ Test suite, including a contract test against the OVapi format.
+
+## Stop on the map
+
+The *Stop on map* sensor has a position and a picture, so it shows as a marker:
+
+| <img src="custom_components/ovapi_bus_departures/static/stop_marker.png" width="64" alt="Stop marker"> | <img src="custom_components/ovapi_bus_departures/static/stop_unknown.png" width="64" alt="Stop with question mark"> |
+|:---:|:---:|
+| **Current bus data** available | **Refresh data:** stale, or no bus left; press *Refresh* |
+
+- The state is readable text such as `Line 74 at 14:07 (+2 min)`.
+- The pictures come with the integration and are served by your own Home Assistant: nothing is loaded from
+  the internet. Don't want them? Turn off the map logo under *Configure → Settings*.
+- **Moving the marker:** *Configure → Edit stop*, drag the pin (tick *Reset marker* to undo). Only the
+  marker moves; distances and zones keep using the real position.
+
+Add it to a map card in YAML (the visual editor only lists persons and zones; the sidebar **Map** panel only
+shows persons, zones and trackers):
+
+```yaml
+type: map
+entities:
+  - sensor.ovapi_example_town_market
+default_zoom: 16
+```
+
 ---
 
 ## Contents
 
-- [Why this integration](#why-this-integration)
-- [Features](#features)
+- [Which stops are supported?](#which-stops-are-supported)
 - [How it works](#how-it-works)
 - [Requirements](#requirements)
 - [Step 1: Install](#step-1-install)
 - [Step 2: Add stops](#step-2-add-stops)
-- [Stop on the map](#stop-on-the-map)
 - [Entities](#entities)
 - [Refreshing](#refreshing)
 - [Action: get_departures](#action-get_departures)
 - [Events](#events)
 - [Examples](#examples)
 - [Error protection and repairs](#error-protection-and-repairs)
+- [History (recorder)](#history-recorder)
 - [Troubleshooting](#troubleshooting)
 - [FAQ](#faq)
 - [Development](#development)
-- [Data sources](#data-sources)
+- [Privacy and security](#privacy-and-security)
+- [Disclaimer and use of the OVapi data](#disclaimer-and-use-of-the-ovapi-data)
 - [License](#license)
 
 ---
 
-## Why this integration
+## Which stops are supported?
 
-Timetable apps tell you when the bus *should* leave. OVapi tells you where it really is. This
-integration brings that realtime data into Home Assistant, so you can show the next buses on a
-wall panel, get a notification before you have to leave, or hear that your bus is cancelled.
-It only calls OVapi when it matters: on a button press, on a schedule you choose, or when you
-are near the stop.
+**Bus, tram, metro and ferry stops in the Netherlands that OVapi has realtime data for.** Buses are searched
+by default; tick tram, metro or ferry in the search to include them.
 
-## Features
-
-- 🗺️ **Stops on the map:** each stop is a marker (*Stop on map* sensor) with the next bus as its state; the marker changes when data is stale.
-- 🔍 **Search stops** by place or street on a map, one stop per direction of travel. Typos are corrected.
-- 🚌 **Per stop:** departures with delay and line, next departure, lines, an optional sensor per line, and a *Live departure* indicator.
-- 📍 **Smart refreshing:** nothing is polled by default; refresh by button, schedule, or automatically when a person or device enters the stop's zone.
-- 🔔 **Events** for cancelled, delayed and live buses.
-- ⚙️ **Actions** `refresh` and `get_departures` (with a response, no extra OVapi call).
-- 🛡️ **Error protection:** backs off and pauses by itself instead of hammering OVapi.
-- 🩺 **Repairs and diagnostics** (locations redacted).
-- 🌍 English interface with a complete Dutch translation.
-- ✅ Test suite, including a contract test against the OVapi format.
+- **No trains.** OVapi has no realtime NS train data. For trains, use Home Assistant's own
+  [Nederlandse Spoorwegen (NS)](https://www.home-assistant.io/integrations/nederlandse_spoorwegen/)
+  integration (free NS API key).
+- **Live status depends on the operator.** The integration shows what OVapi receives. A departure without a
+  driving vehicle is a timetable time only (`live: false`); the bus may not run.
+- **Stop file:** the search uses the national stop file of [NDOV Loket](https://data.ndovloket.nl/haltes/)
+  (downloaded once, about 13 MB). A stop that OVapi does not know is left out of the results.
+- **Address search is Dutch.** It uses the Dutch PDOK service. If you know the OVapi code, use *Add stop by
+  TPC code*.
+- **Terms used:** a *stop* is one direction of travel at a place (one device in Home Assistant); a *TPC code*
+  (timing point code) is OVapi's id of a stop.
 
 ## How it works
+
+Timetable apps tell you when the bus *should* leave. OVapi tells you where it really is. This integration
+brings that realtime data into Home Assistant, so you can show the next buses on a wall panel, get a
+notification before you have to leave, or hear that your bus is cancelled. It only calls OVapi when it
+matters: on a button press, on a schedule you choose, or when someone is near the stop.
 
 ```mermaid
 flowchart LR
@@ -86,13 +144,14 @@ flowchart LR
     ST --> G[get_departures response]
 ```
 
-Minutes until departure count down by themselves between refreshes; departed buses disappear.
+By default the refresh frequency is **Never**. Minutes until departure count down by themselves between
+refreshes; departed buses disappear.
 
 ## Requirements
 
 - Home Assistant **2026.2** or newer.
-- For zone refreshing: **person** or **device_tracker** entities with a location.
 - No API key: OVapi is open.
+- For zone refreshing: **person** or **device_tracker** entities with a location.
 
 ## Step 1: Install
 
@@ -107,7 +166,10 @@ Minutes until departure count down by themselves between refreshes; departed bus
 
 ### Manual
 
-Copy `custom_components/ovapi_bus_departures` into `<config>/custom_components/` and restart Home Assistant.
+Download `ovapi_bus_departures.zip` from the [latest release](https://github.com/GruttePier013/OVapi-stops-and-timetables/releases/latest),
+unpack it into `<config>/custom_components/ovapi_bus_departures/` and restart Home Assistant.
+Every release also has `ovapi_bus_departures.zip.sha256`; check the download with
+`sha256sum -c ovapi_bus_departures.zip.sha256`.
 
 > **Upgrading from 0.9.x (`ovapi_bustijden`)?** Remove the old integration and add your stops again;
 > entity IDs and attributes are now English.
@@ -125,29 +187,9 @@ Copy `custom_components/ovapi_bus_departures` into `<config>/custom_components/`
 Change anything later under **Configure**: *Search stops*, *Add stop by TPC code*, *Edit stop*,
 *Remove stops*, *Settings*.
 
-## Stop on the map
-
-The *Stop on map* sensor has a position and a logo, so it shows as a marker:
-
-| Marker | When |
-|:---:|---|
-| <img src="custom_components/ovapi_bus_departures/static/stop_marker.png" width="48" alt="Stop marker"> | current bus data available |
-| <img src="custom_components/ovapi_bus_departures/static/stop_unknown.png" width="48" alt="Stop with question mark"> | *Refresh data*: stale or no bus left; press *Refresh* |
-
-Add it to a map card in YAML (the visual editor only lists persons and zones):
-
-```yaml
-type: map
-entities:
-  - sensor.ovapi_example_town_market
-default_zoom: 16
-```
-
-**Moving the marker:** *Configure → Edit stop*, drag the pin (tick *Reset marker* to undo). Only the
-marker moves; distances and zones keep using the real position. The sidebar **Map** panel only
-shows persons, zones and trackers, so use a map card.
-
 ## Entities
+
+Entity IDs start with `ovapi_<stop>_`, for example `sensor.ovapi_example_town_market_departures`.
 
 ### Per stop
 
@@ -158,9 +200,14 @@ shows persons, zones and trackers, so use a map card.
 | **Lines** / **Line 34**, … | lines in the data; next departure per line (optional) |
 | **Live departure** | on while a bus is really driving (`DRIVING` / `ARRIVED`) |
 | **Departure events** | event entity: `cancelled`, `delayed`, `live` |
-| **Stop on map** | map marker, see above |
+| **Stop on map** | map marker, see [Stop on the map](#stop-on-the-map) |
 | **Persons nearby** | who is in the stop's zone |
 | **Refresh** | button |
+
+Every item in the `departures` attribute has `time`, `planned`, `minutes_until`, `delay_min`, `line`,
+`destination`, `status`, `live`, `line_name`, `direction`, `tpc`, and (new in 1.1.2) `transport_type`
+(`bus`, `tram`, `metro`, `boat`), `wheelchair_accessible` (`true`, `false`, or `null` when the operator
+does not say) and `journey_id` (OVapi's id of the journey, the same at every stop it calls at).
 
 ### Settings per stop (on the device)
 
@@ -217,7 +264,8 @@ response_variable: bus
 ```
 
 The response has `departures` (sorted by time) and `stops`. A departure has `stop`, `line`,
-`destination`, `time`, `planned`, `expected`, `minutes_until`, `delay_min`, `status` and `live`.
+`destination`, `time`, `planned`, `expected`, `minutes_until`, `delay_min`, `status`, `live`,
+`transport_type`, `wheelchair_accessible` and `journey_id`.
 
 ## Events
 
@@ -245,7 +293,7 @@ actions:
 
 ## Examples
 
-**Markdown card** with the next five departures:
+**Markdown card** with the next five departures (♿ when the bus is wheelchair accessible):
 
 ```yaml
 type: markdown
@@ -253,7 +301,7 @@ title: Bus
 content: >
   {% set d = state_attr('sensor.ovapi_example_town_market_departures', 'departures') or [] %}
   {% for x in d[:5] %}
-  **{{ x.time }}**{% if x.delay_min > 0 %} (+{{ x.delay_min }}){% endif %} line {{ x.line }} to {{ x.destination }}{{ "" if x.live else " ⏲" }}
+  **{{ x.time }}**{% if x.delay_min > 0 %} (+{{ x.delay_min }}){% endif %} line {{ x.line }} to {{ x.destination }}{{ "" if x.live else " ⏲" }}{{ " ♿" if x.wheelchair_accessible else "" }}
   {% else %}
   No departures
   {% endfor %}
@@ -269,17 +317,52 @@ visit: a stop only updates when it refreshes.
 
 ## Error protection and repairs
 
-- After 5 consecutive errors a stop **pauses** (*Refresh* resumes it). After 10 errors or HTTP 429,
-  all automatic calls pause temporarily. Thresholds: *Configure → Settings → Error protection*.
+- **Per stop:** after an error the stop waits longer each time (up to 15 min). After 5 errors in a row the
+  stop **pauses** (*Refresh* resumes it).
+- **Whole API:** after 10 errors in a row all automatic calls pause temporarily, with a longer pause each
+  time it happens again.
+- **Rate limit (HTTP 429):** no calls at all, **also not manual ones**, until OVapi's `Retry-After` has
+  passed (seconds or a date; 5 minutes when missing, at most 30 minutes). A reload does not lift it.
+- **Combined requests:** stops that refresh at the same moment share one OVapi request (up to 40 codes),
+  as OVapi asks. A code that OVapi rejects is found with a few extra requests and left out for an hour.
+- **Spreading:** automatic calls wait at least 3 seconds after the previous one.
+- The *Refresh* button and the `ovapi_bus_departures.refresh` action bypass a stop's pause and back-off and
+  the API pause after errors, but not an OVapi rate limit.
 - Failed refreshes keep the last data and set `last_error`.
-- Realtime departures are not stored in the recorder database.
+
+Thresholds and spreading: *Configure → Settings → Error protection*. Please keep them modest: OVapi is a free
+service (see the [disclaimer](#disclaimer-and-use-of-the-ovapi-data)).
 
 | Repair | When |
 |---|---|
 | **Stop … is paused** | a stop hit the error limit |
-| **OVapi is paused for a while** | too many errors or HTTP 429 |
+| **OVapi is paused for a while** | too many errors, or HTTP 429 |
+| **OVapi certificate not accepted** | the OVapi certificate failed the check (see [Privacy and security](#privacy-and-security)) |
 | **No departures at stop …** | no departure at all for 7 days (the code may no longer exist) |
 | **NDOV stop file is outdated** | the downloaded stop file is old |
+
+## History (recorder)
+
+The integration never writes the departure lists to the recorder: all attributes of its entities are left
+out of the history database. The **states** of some entities do end up there, as with any entity: *Departures*,
+*Next departure*, *Stop on map*, the line sensors, *Live departure* and *Departure events*. Home Assistant
+keeps them for 10 days by default.
+
+OVapi says its data may not be stored for more than 30 minutes (see the
+[disclaimer](#disclaimer-and-use-of-the-ovapi-data)). To keep the realtime data out of your history,
+exclude the integration's entities from the recorder in `configuration.yaml`:
+
+```yaml
+recorder:
+  exclude:
+    entity_globs:
+      - sensor.ovapi_*
+      - binary_sensor.ovapi_*
+      - event.ovapi_*
+```
+
+This also leaves out the diagnostic sensors. If you renamed entity IDs, list those as well. The dashboards,
+automations and the `get_departures` action keep working: they use the current state, not the history.
 
 ## Troubleshooting
 
@@ -287,8 +370,10 @@ visit: a stop only updates when it refreshes.
 |---|---|
 | Nothing refreshes | The refresh frequency is *Never* by default. Use the button, a schedule, or *Refresh when in zone* with a person selected. |
 | *Refresh data* as state | Data is stale or no bus is left today. Press *Refresh*. |
+| Refresh button does nothing | An OVapi rate limit may be active (see *Repairs*); it ends by itself, after at most 30 minutes. |
+| Stop search finds stops but none with live data | OVapi may be rate limiting or down. Try again later. |
 | Marker not on the sidebar map | That panel only shows persons, zones and trackers. Use a map card. |
-| A train station has no departures | OVapi has no realtime data for trains; not supported. |
+| A train station has no departures | OVapi has no realtime data for trains. Use the [NS integration](https://www.home-assistant.io/integrations/nederlandse_spoorwegen/). |
 | Stop paused | See *Repairs*; press *Refresh* after the cause is fixed. |
 
 Download the **diagnostics** (locations are redacted) and open an
@@ -304,24 +389,44 @@ logger:
 
 ## FAQ
 
+**Is this an official OVapi, NS or operator integration?**
+No, see the [disclaimer](#disclaimer-and-use-of-the-ovapi-data).
+
 **Do I need an API key?**
 No. OVapi is open; the integration identifies itself with a user agent and keeps the load low.
+
+**Is OVapi free to use?**
+You don't pay for it, but it is a community service without any guarantee, and its own rules apply: keep the
+load low, the GOVI licence applies to the data, and don't store it for more than 30 minutes. Details in the
+[disclaimer](#disclaimer-and-use-of-the-ovapi-data).
 
 **Why is the default refresh frequency "Never"?**
 To avoid polling for nothing. A zone visit or a schedule around your commute is usually enough.
 
+**Does it show trains?**
+No. Use Home Assistant's [NS integration](https://www.home-assistant.io/integrations/nederlandse_spoorwegen/)
+for trains, next to this one for buses.
+
+**Trams, metros and ferries?**
+Yes, optional when searching stops. The name of the integration says "bus" for historical reasons.
+
 **Can I follow a device instead of a person?**
 Yes: `device_tracker` entities can be selected next to persons.
 
-**Trams, metros and ferries?**
-Optional when searching stops.
+**Where does my data go?**
+Only to OVapi (the stop codes you follow), NDOV Loket (download of the stop file) and, when you search by
+address, PDOK. No telemetry. See [Privacy and security](#privacy-and-security).
 
 ## Development
 
 ```bash
 pip install -r requirements_test.txt
+ruff check .
 pytest
 ```
+
+The tests (pytest) and the linter (ruff) run in GitHub Actions on every push and pull request, together
+with HACS validation and hassfest.
 
 `scripts/capture_ovapi_fixture.py` stores a real OVapi answer as a test fixture; every
 `tests/fixtures/ovapi_*.json` is tested automatically.
@@ -338,7 +443,6 @@ the repository test fails when one of those words appears in a published file.
 
 The workflow runs ruff and the tests, creates tag `v<version>` and a release with the changelog
 section as text, `ovapi_bus_departures.zip` (what HACS installs) and its `.sha256` checksum.
-Pushes and pull requests are also checked by the HACS action and hassfest.
 
 Repository layout:
 
@@ -349,15 +453,84 @@ tests/                                    pytest suite (incl. OVapi contract tes
 scripts/                                  fixture capture
 docs/HANDLEIDING.md                       Dutch guide
 .github/workflows/                        tests, HACS/hassfest validation, one-click release
+SECURITY.md                               how to report a security problem
 ```
 
-## Data sources
+## Privacy and security
 
-[OVapi](https://v0.ovapi.nl) (realtime departures), [NDOV Loket](https://data.ndovloket.nl/haltes/)
-(stop file), [PDOK](https://www.pdok.nl) (address search and spell check).
+- **No telemetry.** The integration contacts only three services:
+  - **OVapi** (`v0.ovapi.nl`) for departures. It receives the TPC codes of the stops you follow, and during
+    a stop search the codes of the stops around the pin. Your location and the positions of your tracked
+    persons are never sent; zones and distances are calculated inside Home Assistant.
+  - **NDOV Loket** (`data.ndovloket.nl`) to download the stop file, the first time and when it is old.
+    Nothing about you is sent.
+  - **PDOK Locatieserver** (`api.pdok.nl`) to turn the place or address you type into coordinates, only
+    while you search.
+- **Verified connection to OVapi.** The certificate chain, signature and validity are checked as usual. The
+  host name check is widened to the operator's own domains (`ovapi.nl`, `1313.nl`), because `v0.ovapi.nl`
+  presents the operator's `1313.nl` certificate. There is no fallback without verification; why is explained
+  in the [changelog of 1.1.1](CHANGELOG.md).
+- **Persons and coordinates** stay inside Home Assistant. The diagnostics redact all coordinates and
+  locations.
+- **Sharing logs or diagnostics?** Check them first.
+- **Security problems:** please report them privately, see [SECURITY.md](SECURITY.md).
 
-Not affiliated with OVapi, NDOV Loket or PDOK.
+## Disclaimer and use of the OVapi data
+
+**Not affiliated.** This is an unofficial, community-made integration. It is not affiliated with, endorsed
+by or supported by OVapi, openOV, NDOV Loket, PDOK, NS or any transport operator whose departures it shows.
+Their names are used here only to say where the data comes from.
+
+**Where the data comes from.**
+
+- **Departures:** [OVapi](https://v0.ovapi.nl), a free community service (openOV) that passes on the
+  realtime data (KV78Turbo) of the Dutch operators.
+- **Stops:** the national stop file (CHB) of [NDOV Loket](https://data.ndovloket.nl/haltes/).
+- **Address search and spelling:** the [PDOK Locatieserver](https://www.pdok.nl).
+
+**OVapi's rules.** The [OVapi documentation](https://github.com/skywave/KV78Turbo-OVAPI/wiki) asks every
+client to:
+
+- request several stops in one request (comma-separated) instead of one by one;
+- use gzip compression;
+- set a user agent, so misuse can be traced;
+- not request too much data, including frequent automatic requests for the same stops. For heavy use it
+  advises asking openOV for a KV78Turbo licence and running the software yourself.
+
+The integration follows the first three rules by itself. The fourth depends on how you set it up.
+
+**The GOVI licence.** The same documentation says, except for the data of GVB, HTM and Veolia Haaglanden:
+
+- the GOVI licence (`GOVI-1.0-TravelInfo`) applies to the data;
+- the data may **not be stored for more than 30 minutes**;
+- the data is **not suitable for analysing how punctual the operators are**.
+
+GOVI is the national system through which the Dutch operators share their realtime travel information. The licence was published at `openov.nl/license/GOVI-1.0-TravelInfo`.
+When this was checked (December 2026), that page could not be reached, so its full text could not be read
+and is not summarised here. Other sources report that openOV now lists the realtime data as CC0. That
+has not been confirmed for OVapi, and the OVapi documentation has not been updated. So this integration
+follows the strictest reading: the rules above apply.
+
+**What that means for you**
+
+- Use it for **personal, non-commercial purposes** only. Don't resell, publish or redistribute the data
+  (for example on a public display or in a product), and don't use it to judge operators' punctuality.
+- **Keep your history short:** exclude the integration's entities from the recorder
+  (see [History (recorder)](#history-recorder)), so the realtime data is not kept longer than 30 minutes.
+- **Keep the load low.** The defaults (frequency *Never*, combined requests, spreading, back-off, respect for
+  HTTP 429) are there for that reason; please don't turn them down to poll aggressively. If you need more,
+  ask openOV for your own licence.
+- OVapi can change, limit or stop the service at any moment, without notice. The integration can then stop
+  working, and may have to be changed or removed.
+- The data can be wrong, late or missing; a bus shown as driving can still be cancelled, and a planned time
+  is no promise. Don't rely on it for anything time-critical.
+- The address search and the stop file come from public Dutch services (PDOK, NDOV Loket). Check their own
+  terms if you use their data outside this integration.
+- This is not legal advice.
+
+The integration comes **without any warranty** and the author accepts no liability for its use.
 
 ## License
 
-**MIT** (see [LICENSE](LICENSE)).
+**MIT** (see [LICENSE](LICENSE)). The licence covers the code of this integration only, not the OVapi,
+NDOV Loket or PDOK data, nor any name or logo.
