@@ -88,7 +88,7 @@ ID_SUFFIX = {
     "departure_events": "departure_events",
 }
 ENTITY_ID_PREFIX = "ovapi"
-USER_AGENT = "HomeAssistant-ovapi_bus_departures/1.1.1 (custom integration; OVapi KV78Turbo client)"
+USER_AGENT = "HomeAssistant-ovapi_bus_departures/1.1.2 (custom integration; OVapi KV78Turbo client)"
 STATIC_URL = "/ovapi_bus_departures_static"  # public path for the map logo (entity_picture)
 PDOK_URL = "https://api.pdok.nl/bzk/locatieserver/search/v3_1/free"
 PDOK_SUGGEST_URL = "https://api.pdok.nl/bzk/locatieserver/search/v3_1/suggest"  # also returns spelling corrections
@@ -130,7 +130,8 @@ STOP_BACKOFF_BASE = 60  # seconds; doubles per consecutive error, capped below
 STOP_BACKOFF_MAX = 900
 API_BACKOFF_BASE = 60
 API_BACKOFF_MAX = 1800
-RATE_LIMIT_DEFAULT_WAIT = 300  # seconds to wait after HTTP 429 without Retry-After
+RATE_LIMIT_DEFAULT_WAIT = 300  # seconds to wait after HTTP 429 without (a readable) Retry-After
+RATE_LIMIT_MAX_WAIT = 1800  # cap on Retry-After, so a malformed header cannot stop OVapi calls for days
 
 # Approach detection
 APPROACH_MIN_DELTA_M = 25  # the distance must shrink by this much to count as approaching

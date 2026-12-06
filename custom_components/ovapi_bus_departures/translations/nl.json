@@ -559,7 +559,7 @@
     },
     "api_paused": {
       "title": "OVapi is tijdelijk gepauzeerd",
-      "description": "Na {errors} opeenvolgende fouten (of een melding dat er te veel verzoeken waren) worden automatische aanroepen tijdelijk gepauzeerd. De laatst bekende vertrektijden blijven zichtbaar. De integratie probeert het vanzelf opnieuw; handmatig vernieuwen kan altijd."
+      "description": "Na {errors} opeenvolgende fouten (of een melding dat er te veel verzoeken waren) worden automatische aanroepen tijdelijk gepauzeerd. De laatst bekende vertrektijden blijven zichtbaar. De integratie probeert het vanzelf opnieuw en handmatig vernieuwen werkt, behalve na een melding dat er te veel verzoeken waren: dan wordt er niets naar OVapi gestuurd tot de gevraagde wachttijd voorbij is (hoogstens 30 minuten)."
     },
     "stop_no_departures": {
       "title": "Geen vertrektijden bij halte {name}",

@@ -8,7 +8,8 @@ import logging
 import ssl
 import time
 from collections.abc import Callable
-from datetime import date
+from datetime import UTC, date, datetime
+from email.utils import parsedate_to_datetime
 from itertools import chain
 from pathlib import Path
 from typing import Any
@@ -34,6 +35,7 @@ from .const import (
     PDOK_URL,
     PREVIEW_MAX_STOPS,
     RATE_LIMIT_DEFAULT_WAIT,
+    RATE_LIMIT_MAX_WAIT,
     REQUEST_TIMEOUT,
     USER_AGENT,
 )
@@ -58,6 +60,10 @@ HEADERS = {"User-Agent": USER_AGENT}  # OVapi asks for a User-Agent
 
 class OvapiBlocked(Exception):
     """Automatic call skipped because the API is paused (circuit breaker open)."""
+
+
+class OvapiRateLimited(OvapiBlocked):
+    """OVapi answered HTTP 429: no request at all (manual ones included) until its ``Retry-After`` has passed."""
 
 
 class OvapiCodeRejected(Exception):
@@ -137,6 +143,20 @@ def spelling_corrections(text: str, spellcheck: Any) -> list[str]:
     return list(dict.fromkeys(f for f in found if f.strip()))
 
 
+def parse_retry_after(value: Any) -> float:
+    """Seconds from a ``Retry-After`` header (seconds or an HTTP date), between 0 and ``RATE_LIMIT_MAX_WAIT``."""
+    text = str(value).strip() if value is not None else ""
+    if text.isdigit():
+        return float(min(int(text), RATE_LIMIT_MAX_WAIT))
+    try:
+        when = parsedate_to_datetime(text)
+    except (TypeError, ValueError, IndexError):
+        return float(RATE_LIMIT_DEFAULT_WAIT)
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)  # an HTTP date is always GMT
+    return float(min(max((when - datetime.now(UTC)).total_seconds(), 0.0), RATE_LIMIT_MAX_WAIT))
+
+
 def _content_length(r: Any) -> int:
     n = getattr(r, "content_length", None)
     if n is None:
@@ -187,6 +207,7 @@ class DutchBusApi:
         self.max_errors = 10
         self.consecutive_errors = 0
         self._blocked_until = 0.0
+        self._rate_limited_until = 0.0  # monotonic; set by HTTP 429, blocks every request (not reset by a reload)
         self._was_outage = False
         self._pace_lock = asyncio.Lock()
         self._chb_lock = asyncio.Lock()  # one download/unpack at a time (shared temporary files)
@@ -209,7 +230,7 @@ class DutchBusApi:
     @property
     def outage(self) -> bool:
         """True while automatic calls are paused because of repeated API errors or rate limiting."""
-        return time.monotonic() < self._blocked_until
+        return time.monotonic() < max(self._blocked_until, self._rate_limited_until)
 
     @property
     def blocked(self) -> bool:
@@ -217,7 +238,22 @@ class DutchBusApi:
 
     @property
     def blocked_for(self) -> float:
-        return max(self._blocked_until - time.monotonic(), 0.0)
+        return max(max(self._blocked_until, self._rate_limited_until) - time.monotonic(), 0.0)
+
+    @property
+    def rate_limited(self) -> bool:
+        """True while OVapi's ``Retry-After`` runs: then no request is sent at all, not even a manual one."""
+        return time.monotonic() < self._rate_limited_until
+
+    @property
+    def rate_limited_for(self) -> float:
+        return max(self._rate_limited_until - time.monotonic(), 0.0)
+
+    def _set_rate_limit(self, wait: float) -> None:
+        if wait > 0:
+            self._rate_limited_until = max(self._rate_limited_until, time.monotonic() + wait)
+            _LOGGER.warning("OVapi asked to slow down (HTTP 429): no requests for %d s", wait)
+        self._notify()
 
     def _notify(self) -> None:
         outage = self.outage
@@ -235,7 +271,7 @@ class DutchBusApi:
         self.consecutive_errors += 1
         wait = 0.0
         if retry_after is not None:
-            wait = min(retry_after, API_BACKOFF_MAX)
+            wait = min(retry_after, RATE_LIMIT_MAX_WAIT)
         elif self.consecutive_errors >= self.max_errors:
             wait = min(API_BACKOFF_BASE * 2 ** (self.consecutive_errors - self.max_errors), API_BACKOFF_MAX)
         if wait:
@@ -245,11 +281,14 @@ class DutchBusApi:
 
     @staticmethod
     def _retry_after(err: BaseException) -> float | None:
-        """Seconds to wait after an HTTP 429 (``Retry-After`` header, otherwise a default); None for other errors."""
-        if isinstance(err, ClientResponseError) and err.status == 429:
-            value = err.headers.get("Retry-After", "") if err.headers else ""
-            return float(value) if str(value).isdigit() else float(RATE_LIMIT_DEFAULT_WAIT)
-        return None
+        """Seconds to wait after an HTTP 429; None for other errors.
+
+        ``Retry-After`` may hold seconds or an HTTP date. Without a readable value the default wait applies;
+        the result is capped at ``RATE_LIMIT_MAX_WAIT`` (a date in the past gives 0).
+        """
+        if not (isinstance(err, ClientResponseError) and err.status == 429):
+            return None
+        return parse_retry_after(err.headers.get("Retry-After") if err.headers else None)
 
     async def _pace(self) -> None:
         """Spread automatic calls: at least ``spacing`` seconds between them (FIFO), even with equal schedules."""
@@ -387,9 +426,15 @@ class DutchBusApi:
         There is no fallback without verification: a certificate that is not accepted is reported through
         ``tls_state`` (repair issue and diagnostics) and is not retried.
         """
+        if self.rate_limited:
+            raise OvapiRateLimited(f"OVapi asked to slow down; no requests for another {self.rate_limited_for:.0f} s")
         self.stats["requests"] += 1
         try:
             data = await self._ovapi_request(path, timeout)
+        except ClientResponseError as err:
+            if err.status == 429:
+                self._set_rate_limit(self._retry_after(err) or 0.0)
+            raise
         except (ClientSSLError, ssl.SSLError, ssl.CertificateError) as err:
             if self.tls_state != TLS_FAILED:
                 _LOGGER.warning("OVapi certificate not accepted, no departures until it is fixed: %s", err)
@@ -444,6 +489,7 @@ class DutchBusApi:
         """Codes of one stop. When several stops refresh at once, all codes go along in one request.
 
         ``auto=True`` (schedule, zone) honours the circuit breaker and the pacing; manual calls never wait.
+        An OVapi rate limit (HTTP 429) blocks both until its ``Retry-After`` has passed.
         """
         future: asyncio.Future = self.hass.loop.create_future()
         self._pending.append((list(codes), future, auto))
@@ -464,7 +510,11 @@ class DutchBusApi:
                 raise
 
     async def _flush(self, pending: list[tuple[list[str], asyncio.Future, bool]]) -> None:
-        # Only a batch of purely automatic refreshes is paced and blocked; one manual refresh lets it all through
+        # Only a batch of purely automatic refreshes is paced and blocked; one manual refresh lets it all through,
+        # except during an OVapi rate limit (HTTP 429): then nothing is sent until its Retry-After has passed.
+        if self.rate_limited:
+            self._fail_all(pending, OvapiRateLimited(f"OVapi asked to slow down; no requests for another {self.rate_limited_for:.0f} s"))
+            return
         automatic = all(auto for _, _, auto in pending)
         if automatic:
             if self.blocked:
@@ -496,6 +546,9 @@ class DutchBusApi:
                 results.update(dict.fromkeys(chunk, payload))
                 self._record_success()
             except Exception as err:  # noqa: BLE001
+                if isinstance(err, OvapiRateLimited):  # an earlier chunk was rate limited: send nothing more
+                    results.update(dict.fromkeys(chunk, err))
+                    continue
                 if self._retry_after(err) is not None:  # rate limited: do not hammer with single requests
                     self._record_failure(self._retry_after(err))
                     results.update(dict.fromkeys(chunk, err))
@@ -536,7 +589,12 @@ class DutchBusApi:
             try:
                 payload = await self.async_fetch_tpcs(half)
             except Exception as sub_err:  # noqa: BLE001
-                if self._retry_after(sub_err) is not None or self._transient(sub_err) or _is_ssl_error(sub_err):
+                if (
+                    isinstance(sub_err, OvapiBlocked)
+                    or self._retry_after(sub_err) is not None
+                    or self._transient(sub_err)
+                    or _is_ssl_error(sub_err)
+                ):
                     budget[0] = 0  # the server itself is in trouble now: stop narrowing down
                     out.update(dict.fromkeys(half, sub_err))
                 else:

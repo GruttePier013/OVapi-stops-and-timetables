@@ -1,7 +1,27 @@
 # Handleiding: OVapi bus departures in Home Assistant
 
-Deze handleiding gaat stap voor stap van installatie tot een dashboard met de eerstvolgende bussen
-en een melding als je bus vertrekt, vertraagd is of uitvalt. Reken op 10 tot 15 minuten.
+Zie in Home Assistant **wanneer je bus echt vertrekt**: realtime vertrektijden van bussen (en eventueel
+trams, metro's en veerboten) via [OVapi](https://v0.ovapi.nl). Deze handleiding gaat stap voor stap van
+installatie tot een dashboard met de eerstvolgende bussen en een melding als je bus vertrekt, vertraagd is
+of uitvalt. Reken op 10 tot 15 minuten.
+
+> [!IMPORTANT]
+> **Onofficiële integratie.** De integratie gebruikt de gratis communitydienst OVapi. OVapi biedt die zonder
+> enige garantie aan, vraagt elke gebruiker de belasting laag te houden en zegt dat de GOVI-licentie op de
+> gegevens van toepassing is en dat je ze niet langer dan 30 minuten mag bewaren. Gebruik hem alleen voor
+> jezelf, niet commercieel, en op eigen risico. Lees de [disclaimer](#15-disclaimer-en-gebruik-van-de-ovapi-gegevens)
+> voordat je installeert.
+
+## Wat kan het?
+
+- 🗺️ **Haltes op de kaart:** elke halte is een marker met de volgende bus als status; de marker verandert als de gegevens verouderd zijn.
+- 🔍 **Haltes zoeken** op plaats of straat op een kaart, één halte per rijrichting. Typefouten worden verbeterd.
+- 🚌 **Per halte:** vertrektijden met vertraging en lijn, de volgende vertrektijd, lijnen, eventueel een sensor per lijn, en een indicator *Live vertrek*.
+- ♿ **Per vertrek:** soort vervoer, rolstoeltoegankelijkheid en het rit-id van OVapi, als de vervoerder die meestuurt.
+- 📍 **Slim verversen:** standaard wordt niets opgehaald; ververs met de knop, een schema, of automatisch als een persoon of apparaat in de zone van de halte komt.
+- 🔔 **Gebeurtenissen** bij uitgevallen, vertraagde en live bussen.
+- 🛡️ **Zuinig voor OVapi:** haltes delen zo veel mogelijk één verzoek, automatische aanroepen worden gespreid, met back-off per halte, een globale pauze bij herhaalde fouten en volledig respect voor HTTP 429.
+- 🩺 **Reparaties en diagnostiek** (locaties afgeschermd).
 
 **Inhoud**
 
@@ -16,7 +36,10 @@ en een melding als je bus vertrekt, vertraagd is of uitvalt. Reken op 10 tot 15 
 9. [Vertrekgebeurtenissen](#9-vertrekgebeurtenissen)
 10. [Voorbeelden: dashboard en blueprint](#10-voorbeelden-dashboard-en-blueprint)
 11. [Foutbeveiliging en meldingen](#11-foutbeveiliging-en-meldingen)
-12. [Problemen oplossen](#12-problemen-oplossen)
+12. [Geschiedenis (recorder)](#12-geschiedenis-recorder)
+13. [Problemen oplossen](#13-problemen-oplossen)
+14. [Privacy en beveiliging](#14-privacy-en-beveiliging)
+15. [Disclaimer en gebruik van de OVapi-gegevens](#15-disclaimer-en-gebruik-van-de-ovapi-gegevens)
 
 ---
 
@@ -25,6 +48,12 @@ en een melding als je bus vertrekt, vertraagd is of uitvalt. Reken op 10 tot 15 
 - Home Assistant **2026.2 of nieuwer**.
 - Geen API-sleutel: OVapi is open.
 - Voor verversen in de zone: een of meer **personen** of **apparaten** (`device_tracker`) met een locatie.
+
+**Welke haltes werken?** Bus-, tram-, metro- en veerhaltes in Nederland waarvoor OVapi realtime gegevens
+heeft. **Treinen niet:** OVapi heeft geen realtime NS-gegevens. Gebruik daarvoor de ingebouwde integratie
+[Nederlandse Spoorwegen (NS)](https://www.home-assistant.io/integrations/nederlandse_spoorwegen/) van Home
+Assistant (gratis NS-API-sleutel). Of een bus echt rijdt, hangt af van wat de vervoerder doorgeeft: een
+vertrek zonder rijdende bus is alleen een tijd uit de dienstregeling (`live: false`).
 
 ## 2. Hoe het werkt
 
@@ -45,8 +74,10 @@ Tussen twee verversingen tellen de minuten tot vertrek vanzelf af, en vertrokken
 2. Zoek **OVapi bus departures** → *Downloaden* → herstart Home Assistant.
 3. Instellingen → Apparaten & diensten → *Integratie toevoegen* → **OVapi bus departures**.
 
-**Handmatig:** kopieer `custom_components/ovapi_bus_departures` naar `config/custom_components/`
-en herstart Home Assistant.
+**Handmatig:** download `ovapi_bus_departures.zip` uit de
+[nieuwste release](https://github.com/GruttePier013/OVapi-stops-and-timetables/releases/latest), pak hem uit
+in `config/custom_components/ovapi_bus_departures/` en herstart Home Assistant. Bij elke release hoort ook
+`ovapi_bus_departures.zip.sha256`; controleer de download met `sha256sum -c ovapi_bus_departures.zip.sha256`.
 
 > **Kom je van versie 0.9.x (`ovapi_bustijden`)?** Verwijder de oude integratie en voeg je haltes
 > opnieuw toe; entiteit-id's en attributen zijn nu Engels.
@@ -114,6 +145,11 @@ Het **Kaart**-paneel in de zijbalk toont alleen personen, zones en trackers; geb
 **Diagnose:** gepauzeerd, afstand tot persoon, opgehaalde vertrektijden, bijgewerkt. Standaard
 uitgeschakeld: opeenvolgende fouten, afstand tot huis, OVapi timing-pointcode, NDOV haltecode (quay).
 
+Elk vertrek in het attribuut `departures` heeft onder meer `time`, `planned`, `minutes_until`,
+`delay_min`, `line`, `destination`, `status` en `live`, en sinds 1.1.2 ook `transport_type` (`bus`, `tram`,
+`metro`, `boat`), `wheelchair_accessible` (`true`, `false`, of `null` als de vervoerder het niet doorgeeft)
+en `journey_id` (het rit-id van OVapi, gelijk bij elke halte waar de rit stopt).
+
 Het apparaat **OVapi** heeft de knop **Alle haltes vernieuwen**. Met *Alleen live vertrekken tellen
 als volgende vertrek* (*Configureren → Instellingen*) negeer je bussen die alleen in de dienstregeling staan.
 
@@ -153,7 +189,8 @@ response_variable: bus
 ```
 
 Het antwoord bevat `departures` (op tijd gesorteerd) en `stops`. Elk vertrek heeft `stop`, `line`,
-`destination`, `time`, `planned`, `expected`, `minutes_until`, `delay_min`, `status` en `live`.
+`destination`, `time`, `planned`, `expected`, `minutes_until`, `delay_min`, `status`, `live`,
+`transport_type`, `wheelchair_accessible` en `journey_id`.
 
 ## 9. Vertrekgebeurtenissen
 
@@ -183,7 +220,7 @@ actions:
 
 ## 10. Voorbeelden: dashboard en blueprint
 
-**Markdown-kaart** met de volgende vijf vertrekken:
+**Markdown-kaart** met de volgende vijf vertrekken (♿ als de bus rolstoeltoegankelijk is):
 
 ```yaml
 type: markdown
@@ -191,7 +228,7 @@ title: Bus
 content: >
   {% set d = state_attr('sensor.ovapi_voorbeeldstad_markt_departures', 'departures') or [] %}
   {% for x in d[:5] %}
-  **{{ x.time }}**{% if x.delay_min > 0 %} (+{{ x.delay_min }}){% endif %} lijn {{ x.line }} naar {{ x.destination }}{{ "" if x.live else " ⏲" }}
+  **{{ x.time }}**{% if x.delay_min > 0 %} (+{{ x.delay_min }}){% endif %} lijn {{ x.line }} naar {{ x.destination }}{{ "" if x.live else " ⏲" }}{{ " ♿" if x.wheelchair_accessible else "" }}
   {% else %}
   Geen vertrekken
   {% endfor %}
@@ -207,11 +244,21 @@ of een zonebezoek: een halte wordt alleen bijgewerkt als hij ververst.
 
 ## 11. Foutbeveiliging en meldingen
 
-- Na 5 fouten achter elkaar **pauzeert** een halte (*Vernieuwen* hervat hem). Na 10 fouten of een
-  HTTP 429 pauzeren alle automatische aanroepen tijdelijk. De drempels stel je in onder
-  *Configureren → Instellingen → Foutbeveiliging*.
+- **Per halte:** na een fout wacht de halte steeds langer (tot 15 minuten). Na 5 fouten achter elkaar
+  **pauzeert** de halte (*Vernieuwen* hervat hem).
+- **Hele API:** na 10 fouten achter elkaar pauzeren alle automatische aanroepen tijdelijk, elke keer wat langer.
+- **Begrenzing (HTTP 429):** helemaal geen aanroepen meer, **ook geen handmatige**, tot de `Retry-After` van
+  OVapi voorbij is (seconden of een datum; 5 minuten als hij ontbreekt, hoogstens 30 minuten). Herladen heft
+  dat niet op.
+- **Gecombineerde verzoeken:** haltes die tegelijk verversen delen één OVapi-verzoek (tot 40 codes), zoals
+  OVapi vraagt. Een code die OVapi weigert, wordt met een paar extra verzoeken gevonden en een uur overgeslagen.
+- **Spreiding:** automatische aanroepen wachten minstens 3 seconden na de vorige.
+- De knop *Vernieuwen* en de actie `refresh` slaan de pauze en back-off van een halte en de API-pauze na
+  fouten over, maar niet een begrenzing door OVapi.
 - Een mislukte verversing houdt de laatste gegevens en zet `last_error`.
-- Realtime vertrektijden worden niet in de database opgeslagen.
+
+De drempels en de spreiding stel je in onder *Configureren → Instellingen → Foutbeveiliging*. Houd ze
+bescheiden: OVapi is een gratis dienst (zie de [disclaimer](#15-disclaimer-en-gebruik-van-de-ovapi-gegevens)).
 
 Meldingen onder **Reparaties**:
 
@@ -219,17 +266,44 @@ Meldingen onder **Reparaties**:
 |---|---|
 | **Halte … is gepauzeerd** | de halte haalde de foutgrens |
 | **OVapi is tijdelijk gepauzeerd** | te veel fouten of HTTP 429 |
+| **OVapi-certificaat niet geaccepteerd** | het certificaat van OVapi kwam niet door de controle (zie stap 14) |
 | **Geen vertrektijden bij halte …** | 7 dagen lang geen enkel vertrek (de code bestaat misschien niet meer) |
 | **Haltebestand van NDOV Loket is verouderd** | download het opnieuw via *Haltes zoeken* |
 
-## 12. Problemen oplossen
+## 12. Geschiedenis (recorder)
+
+De integratie schrijft de vertreklijsten nooit naar de recorder: alle attributen van haar entiteiten blijven
+buiten de geschiedenisdatabase. De **status** van een aantal entiteiten komt daar wel in, zoals bij elke
+entiteit: *Vertrektijden*, *Volgende vertrek*, *Halte op kaart*, de lijnsensoren, *Live vertrek* en
+*Vertrekgebeurtenissen*. Home Assistant bewaart die standaard 10 dagen.
+
+Volgens OVapi mogen de gegevens niet langer dan 30 minuten bewaard worden (zie de
+[disclaimer](#15-disclaimer-en-gebruik-van-de-ovapi-gegevens)). Houd de realtime gegevens buiten je
+geschiedenis door de entiteiten van de integratie uit te sluiten in `configuration.yaml`:
+
+```yaml
+recorder:
+  exclude:
+    entity_globs:
+      - sensor.ovapi_*
+      - binary_sensor.ovapi_*
+      - event.ovapi_*
+```
+
+Daarmee vallen ook de diagnose-sensoren weg. Heb je entiteit-id's hernoemd, zet die er dan ook bij.
+Dashboards, automatiseringen en de actie `get_departures` blijven werken: die gebruiken de huidige status,
+niet de geschiedenis.
+
+## 13. Problemen oplossen
 
 | Probleem | Oplossing |
 |---|---|
 | Er wordt niets ververst | De vernieuwingsfrequentie staat standaard op *Nooit*. Gebruik de knop, een schema, of *Vernieuwen als in zone* met een gekozen persoon. |
 | Status *Refresh data* | De gegevens zijn verouderd of er rijdt vandaag geen bus meer. Druk op *Vernieuwen*. |
+| Vernieuwen-knop doet niets | Misschien begrenst OVapi even (zie *Reparaties*); dat stopt vanzelf, na hoogstens 30 minuten. |
+| Zoeken vindt haltes, maar geen enkele met live gegevens | OVapi begrenst misschien of is onbereikbaar. Probeer het later opnieuw. |
 | Marker niet op het kaartpaneel | Dat paneel toont alleen personen, zones en trackers. Gebruik een kaartkaart. |
-| Treinstation zonder vertrektijden | OVapi heeft geen realtime gegevens voor treinen; niet ondersteund. |
+| Treinstation zonder vertrektijden | OVapi heeft geen realtime gegevens voor treinen. Gebruik de [NS-integratie](https://www.home-assistant.io/integrations/nederlandse_spoorwegen/). |
 | Halte gepauzeerd | Zie *Reparaties*; druk op *Vernieuwen* als de oorzaak weg is. |
 
 Download bij problemen de **diagnostiek** (locaties zijn afgeschermd) en open een
@@ -242,3 +316,84 @@ logger:
   logs:
     custom_components.ovapi_bus_departures: debug
 ```
+
+## 14. Privacy en beveiliging
+
+- **Geen telemetrie.** De integratie praat alleen met drie diensten:
+  - **OVapi** (`v0.ovapi.nl`) voor de vertrektijden. OVapi krijgt de TPC-codes van de haltes die je volgt, en
+    tijdens het zoeken de codes van de haltes rond de pin. Je eigen locatie en die van gevolgde personen
+    worden nooit verstuurd; zones en afstanden worden in Home Assistant zelf berekend.
+  - **NDOV Loket** (`data.ndovloket.nl`) om het haltebestand te downloaden, de eerste keer en als het oud is.
+    Daarbij wordt niets over jou verstuurd.
+  - **PDOK Locatieserver** (`api.pdok.nl`) om de plaats of het adres dat je typt om te zetten in
+    coördinaten, alleen tijdens het zoeken.
+- **Gecontroleerde verbinding met OVapi.** De certificaatketen, handtekening en geldigheid worden gewoon
+  gecontroleerd. Alleen de naamcontrole is verruimd tot de eigen domeinen van de beheerder (`ovapi.nl`,
+  `1313.nl`), omdat `v0.ovapi.nl` het `1313.nl`-certificaat van de beheerder laat zien. Er is geen
+  terugval zonder controle; waarom staat in de [changelog van 1.1.1](../CHANGELOG.md).
+- **Personen en coördinaten** blijven in Home Assistant. De diagnostiek schermt alle coördinaten en locaties af.
+- **Logs of diagnostiek delen?** Kijk ze eerst na.
+- **Beveiligingsprobleem gevonden?** Meld het privé, zie [SECURITY.md](../SECURITY.md).
+
+## 15. Disclaimer en gebruik van de OVapi-gegevens
+
+**Niet gelieerd.** Dit is een onofficiële integratie, gemaakt door de community. Ze is niet gelieerd aan,
+goedgekeurd door of ondersteund door OVapi, openOV, NDOV Loket, PDOK, NS of een vervoerder waarvan ze
+vertrektijden toont. Hun namen staan hier alleen om te zeggen waar de gegevens vandaan komen.
+
+**Waar de gegevens vandaan komen.**
+
+- **Vertrektijden:** [OVapi](https://v0.ovapi.nl), een gratis communitydienst (openOV) die de realtime
+  gegevens (KV78Turbo) van de Nederlandse vervoerders doorgeeft.
+- **Haltes:** het landelijke haltebestand (CHB) van [NDOV Loket](https://data.ndovloket.nl/haltes/).
+- **Adreszoeken en spelling:** de [PDOK Locatieserver](https://www.pdok.nl).
+
+**De regels van OVapi.** De [documentatie van OVapi](https://github.com/skywave/KV78Turbo-OVAPI/wiki)
+vraagt elke gebruiker om:
+
+- meerdere haltes in één verzoek te vragen (met komma's) in plaats van één voor één;
+- gzip-compressie te gebruiken;
+- een user agent mee te sturen, zodat misbruik te herleiden is;
+- niet te veel gegevens op te vragen, ook niet door dezelfde haltes vaak automatisch op te vragen. Bij
+  intensief gebruik raadt OVapi aan een KV78Turbo-licentie bij openOV aan te vragen en de software zelf te
+  draaien.
+
+De integratie volgt de eerste drie regels vanzelf. De vierde hangt af van hoe je haar instelt.
+
+**De GOVI-licentie.** Dezelfde documentatie zegt, behalve voor de gegevens van GVB, HTM en Veolia Haaglanden:
+
+- de GOVI-licentie (`GOVI-1.0-TravelInfo`) is van toepassing op de gegevens;
+- de gegevens mogen **niet langer dan 30 minuten bewaard** worden;
+- de gegevens zijn **niet geschikt om de stiptheid van vervoerders te analyseren**.
+
+GOVI is het landelijke systeem waarmee de Nederlandse vervoerders hun realtime reisinformatie delen. De
+licentie stond op `openov.nl/license/GOVI-1.0-TravelInfo`. Toen dit werd nagekeken (december 2026), was die
+pagina niet bereikbaar. De volledige tekst kon dus niet gelezen worden en wordt hier niet samengevat. Andere
+bronnen melden dat openOV de realtime gegevens nu als CC0 vermeldt. Dat is voor OVapi niet bevestigd, en de
+documentatie van OVapi is niet aangepast. Deze integratie volgt daarom de strengste lezing: bovenstaande
+regels gelden.
+
+**Wat dat voor jou betekent**
+
+- Gebruik haar alleen **voor jezelf en niet commercieel**. Verkoop, publiceer of verspreid de gegevens niet
+  (bijvoorbeeld op een openbaar scherm of in een product), en gebruik ze niet om de stiptheid van vervoerders
+  te beoordelen.
+- **Houd je geschiedenis kort:** sluit de entiteiten van de integratie uit van de recorder
+  (zie [Geschiedenis](#12-geschiedenis-recorder)), zodat de realtime gegevens niet langer dan 30 minuten
+  bewaard worden.
+- **Houd de belasting laag.** De standaardinstellingen (frequentie *Nooit*, gecombineerde verzoeken,
+  spreiding, back-off, respect voor HTTP 429) zijn daarvoor bedoeld; zet ze niet lager om vaker op te vragen.
+  Heb je meer nodig, vraag dan een eigen licentie aan bij openOV.
+- OVapi kan de dienst op elk moment zonder aankondiging wijzigen, beperken of stoppen. De integratie werkt
+  dan mogelijk niet meer en moet misschien aangepast of verwijderd worden.
+- De gegevens kunnen fout, te laat of onvolledig zijn; een bus die als rijdend wordt getoond, kan alsnog
+  uitvallen, en een geplande tijd is geen belofte. Vertrouw er niet op voor iets tijdkritisch.
+- Het adreszoeken en het haltebestand komen van openbare Nederlandse diensten (PDOK, NDOV Loket). Bekijk hun
+  eigen voorwaarden als je hun gegevens buiten deze integratie gebruikt.
+- Dit is geen juridisch advies.
+
+De integratie wordt geleverd **zonder enige garantie**, en de maker aanvaardt geen aansprakelijkheid voor het
+gebruik ervan.
+
+**Licentie:** MIT (zie [LICENSE](../LICENSE)). Die geldt alleen voor de code van deze integratie, niet voor
+de gegevens van OVapi, NDOV Loket of PDOK, en niet voor namen of logo's.
