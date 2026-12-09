@@ -5,6 +5,9 @@
     "http",
     "person"
   ],
+  "categories": [
+    "vehicles_transport.public_transport"
+  ],
   "codeowners": [
     "@GruttePier013"
   ],
@@ -16,5 +19,5 @@
   "issue_tracker": "https://github.com/GruttePier013/OVapi-stops-and-timetables/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "1.1.2"
+  "version": "1.1.3"
 }

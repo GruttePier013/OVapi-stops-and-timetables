@@ -38,6 +38,7 @@ def test_manifest_required_keys():
     assert re.fullmatch(r"https://github\.com/[^/]+/[^/]+", manifest["documentation"])
     assert re.fullmatch(r"https://github\.com/[^/]+/[^/]+/issues", manifest["issue_tracker"])
     assert "REPLACE_ME" not in json.dumps(manifest)
+    assert manifest.get("categories") == ["vehicles_transport.public_transport"]
 
 
 def test_manifest_keys_sorted_like_hassfest():

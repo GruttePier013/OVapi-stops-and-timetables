@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.1.3]
+### Changed
+- The manifest names the integration's category (`vehicles_transport.public_transport`), so the Marketplace can file it under public transport. Nothing changes for existing installations.
+
 ## [1.1.2]
 ### Changed
 - **An OVapi rate limit (HTTP 429) now blocks every request, manual ones included**, until OVapi's `Retry-After` has passed (at most 30 minutes). Before, the *Refresh* button, the `refresh` action, the stop search and the diagnostics still sent requests. A reload no longer lifts the wait either. The repair issue *OVapi is paused for a while* says so, and the diagnostics show `rate_limited_for_s`.
