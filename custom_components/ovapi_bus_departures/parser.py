@@ -157,6 +157,8 @@ def parse_passes(payload: Any, tpc: str, tz: tzinfo) -> list[dict[str, Any]]:
             continue
         if p.get("JourneyStopType") == "LAST":  # terminus: boarding is not possible
             continue
+        if str(p.get("GetIn")).strip().lower() == "false":  # set-down only: boarding is not possible here
+            continue
         planned = parse_time(p.get("TargetDepartureTime"), tz)
         expected = parse_time(p.get("ExpectedDepartureTime"), tz) or planned
         if expected is None:  # terminus / arrival only
@@ -222,6 +224,7 @@ def build_view(
                 "journey_id": d.get("journey_id", ""),
             }
         )
+        items[-1]["summary"] = departure_summary(items[-1])
     items.sort(key=lambda x: x["exp"])
     return items[:limit] if limit else items
 
@@ -258,6 +261,35 @@ def journey_states(
             "status": d["status"],
         }
     return states
+
+
+def departure_summary(d: dict[str, Any]) -> str:
+    """'26 → IJburg (+3 min)': line, destination and the delay when there is one (for Tile cards)."""
+    base = " → ".join(part for part in (d.get("line", ""), d.get("destination", "")) if part)
+    delay = d.get("delay_min") or 0
+    return f"{base} ({delay:+d} min)" if delay else base
+
+
+TRANSPORT_ICONS = {"tram": "mdi:tram", "metro": "mdi:subway-variant", "boat": "mdi:ferry", "train": "mdi:train"}
+
+
+def transport_icon(transport_type: str | None, bus_icon: str) -> str:
+    """Icon for OVapi's ``TransportType``; buses (and unknown types) keep ``bus_icon``."""
+    return TRANSPORT_ICONS.get((transport_type or "").strip().lower(), bus_icon)
+
+
+def first_transport_type(*sources: Iterable[dict[str, Any]]) -> str:
+    """The first known transport type in the given departure lists ('' when none is known)."""
+    for source in sources:
+        for d in source:
+            if d.get("transport_type"):
+                return str(d["transport_type"])
+    return ""
+
+
+def minute_floor(timestamp: float) -> float:
+    """Round a POSIX timestamp down to the whole minute (seconds of GPS jitter do not change the state)."""
+    return timestamp - timestamp % 60
 
 
 def summarize(view: list[dict[str, Any]], t: Texts | None = None) -> str:

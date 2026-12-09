@@ -118,7 +118,7 @@ def test_translation_placeholders_match():
 
 def test_manifest_import_executor_and_hacs_minimum():
     assert _load(INTEGRATION / "manifest.json").get("import_executor") is True
-    assert _load(ROOT / "hacs.json")["homeassistant"] == "2026.2.0"
+    assert _load(ROOT / "hacs.json")["homeassistant"] == "2026.3.0"
 
 
 def test_services_use_entity_target_only():

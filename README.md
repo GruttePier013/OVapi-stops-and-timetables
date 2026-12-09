@@ -17,7 +17,7 @@
   <a href="https://github.com/hacs/integration"><img src="https://img.shields.io/badge/HACS-Custom-41BDF5.svg" alt="HACS Custom"></a>
   <a href="https://github.com/GruttePier013/OVapi-stops-and-timetables/actions/workflows/validate.yml"><img src="https://github.com/GruttePier013/OVapi-stops-and-timetables/actions/workflows/validate.yml/badge.svg" alt="Validate"></a>
   <a href="https://github.com/GruttePier013/OVapi-stops-and-timetables/actions/workflows/test.yml"><img src="https://github.com/GruttePier013/OVapi-stops-and-timetables/actions/workflows/test.yml/badge.svg" alt="Test"></a>
-  <img src="https://img.shields.io/badge/Home%20Assistant-2026.2%2B-blue.svg" alt="Home Assistant 2026.2+">
+  <img src="https://img.shields.io/badge/Home%20Assistant-2026.3%2B-blue.svg" alt="Home Assistant 2026.3+">
   <img src="https://img.shields.io/badge/IoT%20class-cloud%20polling-orange.svg" alt="Cloud polling">
   <a href="https://analytics.home-assistant.io/custom_integrations.json"><img src="https://img.shields.io/badge/dynamic/json?url=https://analytics.home-assistant.io/custom_integrations.json&query=$.ovapi_bus_departures.total&label=Usage&suffix=%20installs&cacheSeconds=15600" alt="Installs"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/GruttePier013/OVapi-stops-and-timetables" alt="MIT"></a>
@@ -38,6 +38,20 @@
 > and that you may not store it for more than 30 minutes. Use it for personal, non-commercial purposes
 > and at your own risk. Read the [disclaimer](#disclaimer-and-use-of-the-ovapi-data) before you install.
 
+> [!TIP]
+> **Fresh data when you need it, not polling every 30 seconds.** Many transit integrations ask their API for
+> every stop every 30 to 60 seconds, day and night. This one does not poll by default (*Never*). It asks
+> OVapi only at the moment the data is going to be used:
+> - 📍 **when you come near the stop:** a person or device enters the stop's zone (one refresh on entry, then
+>   every 2 to 15 minutes while someone is there, stopping after the time you choose), optionally **only while
+>   someone is getting closer**;
+> - 🗓️ **on a schedule you pick per stop**, for example every 30 minutes between 06:00 and 09:00 on your commute;
+> - 👆 **on demand:** the *Refresh* button, or the `refresh` action from your own automation (alarm clock,
+>   leaving work, opening a dashboard, …).
+>
+> Between refreshes the minutes until departure count down by themselves, without a call. Stops are combined
+> into as few requests as possible. See [Refreshing](#refreshing).
+
 ---
 
 ## Features
@@ -49,8 +63,8 @@
   *Live departure* indicator.
 - ♿ **Per departure:** transport type, wheelchair accessibility and the OVapi journey id, when the operator
   sends them.
-- 📍 **Smart refreshing:** nothing is polled by default; refresh by button, schedule, or automatically when a
-  person or device enters the stop's zone.
+- 📍 **In-time refreshing instead of constant polling:** nothing is polled by default; refresh by button,
+  schedule, or automatically when a person or device enters the stop's zone.
 - 🔔 **Events** for cancelled, delayed and live buses.
 - ⚙️ **Actions** `refresh` and `get_departures` (with a response, no extra OVapi call).
 - 🛡️ **Gentle on OVapi:** stops are combined into few requests, automatic calls are spaced out, with
@@ -149,7 +163,7 @@ refreshes; departed buses disappear.
 
 ## Requirements
 
-- Home Assistant **2026.2** or newer.
+- Home Assistant **2026.3** or newer.
 - No API key: OVapi is open.
 - For zone refreshing: **person** or **device_tracker** entities with a location.
 
@@ -196,8 +210,8 @@ Entity IDs start with `ovapi_<stop>_`, for example `sensor.ovapi_example_town_ma
 | Entity | Content |
 |---|---|
 | **Departures** | `14:05 (Line 74)`, `No departures` or `Refresh data`; attribute `departures` lists every upcoming bus |
-| **Next departure** | timestamp of the next bus (attributes: line, destination, delay, `live`) |
-| **Lines** / **Line 34**, … | lines in the data; next departure per line (optional) |
+| **Next departure** | timestamp of the next bus, in whole minutes; icon follows the transport type (bus, tram, metro, ferry). Attributes: `summary` (`26 → IJburg (+3 min)`), line, destination, delay, `live` |
+| **Lines** / **Line 34**, … | lines in the data; next departure per line (optional), also with `summary` |
 | **Live departure** | on while a bus is really driving (`DRIVING` / `ARRIVED`) |
 | **Departure events** | event entity: `cancelled`, `delayed`, `live` |
 | **Stop on map** | map marker, see [Stop on the map](#stop-on-the-map) |
@@ -205,7 +219,7 @@ Entity IDs start with `ovapi_<stop>_`, for example `sensor.ovapi_example_town_ma
 | **Refresh** | button |
 
 Every item in the `departures` attribute has `time`, `planned`, `minutes_until`, `delay_min`, `line`,
-`destination`, `status`, `live`, `line_name`, `direction`, `tpc`, and (new in 1.1.2) `transport_type`
+`destination`, `summary`, `status`, `live`, `line_name`, `direction`, `tpc`, and (new in 1.1.2) `transport_type`
 (`bus`, `tram`, `metro`, `boat`), `wheelchair_accessible` (`true`, `false`, or `null` when the operator
 does not say) and `journey_id` (OVapi's id of the journey, the same at every stop it calls at).
 
@@ -264,7 +278,7 @@ response_variable: bus
 ```
 
 The response has `departures` (sorted by time) and `stops`. A departure has `stop`, `line`,
-`destination`, `time`, `planned`, `expected`, `minutes_until`, `delay_min`, `status`, `live`,
+`destination`, `summary`, `time`, `planned`, `expected`, `minutes_until`, `delay_min`, `status`, `live`,
 `transport_type`, `wheelchair_accessible` and `journey_id`.
 
 ## Events
@@ -292,6 +306,32 @@ actions:
 ```
 
 ## Examples
+
+**Tile card** without templates: the time until the next bus plus its line, destination and delay
+(`in 4 minutes · 26 → IJburg (+2 min)`):
+
+```yaml
+type: tile
+entity: sensor.ovapi_example_town_market_next_departure
+state_content:
+  - state
+  - summary
+```
+
+**Time to leave:** a notification 8 minutes before the next bus, straight from the *Next departure* timestamp.
+It follows the latest data, so combine it with a refresh frequency or zone visit for that stop:
+
+```yaml
+triggers:
+  - trigger: time
+    at:
+      entity_id: sensor.ovapi_example_town_market_next_departure
+      offset: "-00:08:00"
+actions:
+  - action: notify.mobile_app_phone
+    data:
+      message: "Time to leave: {{ state_attr('sensor.ovapi_example_town_market_next_departure', 'summary') }}"
+```
 
 **Markdown card** with the next five departures (♿ when the bus is wheelchair accessible):
 

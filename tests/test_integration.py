@@ -814,3 +814,18 @@ async def test_stale_timeout_is_configurable(hass, aioclient_mock, freezer):
     async_fire_time_changed(hass, dt_util.utcnow())
     await hass.async_block_till_done()
     assert hass.states.get(eid).state == "Refresh data"
+
+
+async def test_next_departure_whole_minute_summary_and_tram_icon(hass, aioclient_mock):
+    extra = {"j1": {"LinePublicNumber": "2", "DestinationName50": "Centrum", "TransportType": "TRAM",
+                    "TargetDepartureTime": "2026-10-21T14:05:00", "ExpectedDepartureTime": "2026-10-21T14:06:42",
+                    "TripStopStatus": "DRIVING"}}
+    aioclient_mock.get(URL.format("99900421"), json=passes("99900421", extra))
+    await setup(hass, entry([{"tpc_code": "99900421", "stop_name": "Voorbeeldlaan"}], line_sensors=True))
+    reg = er.async_get(hass)
+    nxt = hass.states.get(reg.async_get_entity_id("sensor", DOMAIN, "99900421_next_departure"))
+    assert nxt.state == "2026-10-21T12:06:00+00:00"  # 14:06:42 rounded down to the minute
+    assert nxt.attributes["summary"] == "2 → Centrum (+2 min)"
+    assert nxt.attributes["icon"] == "mdi:tram"
+    line = hass.states.get(reg.async_get_entity_id("sensor", DOMAIN, "99900421_line_34"))
+    assert line.attributes["summary"] == "34 → Voorbeeldstad" and line.attributes["icon"] == "mdi:bus"

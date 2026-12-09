@@ -4,14 +4,22 @@
 ### Changed
 - **An OVapi rate limit (HTTP 429) now blocks every request, manual ones included**, until OVapi's `Retry-After` has passed (at most 30 minutes). Before, the *Refresh* button, the `refresh` action, the stop search and the diagnostics still sent requests. A reload no longer lifts the wait either. The repair issue *OVapi is paused for a while* says so, and the diagnostics show `rate_limited_for_s`.
 - `Retry-After` is read as seconds **or as an HTTP date**. Before, a date was ignored and the default of 5 minutes applied. A date in the past means no wait; any value is capped at 30 minutes.
+- **Home Assistant 2026.3 or newer is required** (was 2026.2). The integration ships its own icon and logo in its `brand` folder, and Home Assistant shows those from 2026.3 on.
+- Icon, logos and map markers compressed: the images in the release zip are about 75% smaller, with no visible difference.
+- *Next departure* and the line sensors show the time in **whole minutes** (rounded down, like the `time` attribute). A shift of a few seconds in the expected time no longer changes the state.
+- Departures where you can only get off (`GetIn: false`) are left out, like the terminus already was.
+- *Next departure*, *Departures* and the line sensors get an **icon for the transport type**: tram, metro or ferry instead of always a bus.
 
 ### Added
+- Attribute **`summary`** on *Next departure* and the line sensors, in every item of `departures` and in the `get_departures` response: `26 → IJburg (+3 min)`. A Tile card with `state_content: [state, summary]` shows *in 4 minutes · 26 → IJburg (+3 min)* without a template.
 - Every departure (attribute `departures` and the `get_departures` response) has `transport_type` (`bus`, `tram`, `metro`, `boat`), `wheelchair_accessible` (`true`, `false`, or `null` when the operator does not say) and `journey_id` (OVapi's id of the journey, the same at every stop it calls at).
 
 ### Documentation
 - README rebuilt in the same layout as the EnBW integration: an *Unofficial integration* notice at the top, *Which stops are supported?*, *Privacy and security*, and a *Disclaimer and use of the OVapi data* section that describes OVapi's rules and the GOVI licence (no storage beyond 30 minutes; not for punctuality analysis).
 - New section *History (recorder)* with a ready-made `recorder: exclude` to keep the realtime data out of the history database.
 - Trains: pointer to Home Assistant's own NS integration. Manual install from the release zip with its `.sha256` checksum. Badges for validation, tests and installs.
+- A notice at the top of the README and the Dutch guide: the integration refreshes at the moment the data is used (zone entry, schedule, button or action) instead of polling every 30 seconds.
+- Examples for a Tile card with `summary` and a *time to leave* notification from the *Next departure* timestamp.
 - New `SECURITY.md`. The Dutch guide got the same notice, disclaimer and privacy sections.
 
 ## [1.1.1]

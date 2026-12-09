@@ -12,13 +12,27 @@ of uitvalt. Reken op 10 tot 15 minuten.
 > jezelf, niet commercieel, en op eigen risico. Lees de [disclaimer](#15-disclaimer-en-gebruik-van-de-ovapi-gegevens)
 > voordat je installeert.
 
+> [!TIP]
+> **Verse gegevens op het moment dat je ze nodig hebt, niet elke 30 seconden pollen.** Veel ov-integraties
+> vragen hun API voor elke halte elke 30 tot 60 seconden om gegevens, dag en nacht. Deze niet: standaard wordt
+> er niets opgehaald (*Nooit*). OVapi wordt alleen gevraagd op het moment dat de gegevens gebruikt worden:
+> - 📍 **als je in de buurt van de halte komt:** een persoon of apparaat komt in de zone van de halte (één keer
+>   bij binnenkomst, daarna elke 2 tot 15 minuten zolang iemand er is, tot de tijd die je kiest), eventueel
+>   **alleen terwijl iemand dichterbij komt**;
+> - 🗓️ **volgens een schema per halte**, bijvoorbeeld elke 30 minuten tussen 06:00 en 09:00 voor je woon-werkverkeer;
+> - 👆 **op verzoek:** de knop *Vernieuwen*, of de actie `refresh` vanuit je eigen automatisering (wekker,
+>   vertrek van je werk, een dashboard openen, …).
+>
+> Tussen twee verversingen tellen de minuten tot vertrek vanzelf af, zonder aanroep. Haltes delen zo veel
+> mogelijk één verzoek. Zie [Verversen](#7-verversen).
+
 ## Wat kan het?
 
 - 🗺️ **Haltes op de kaart:** elke halte is een marker met de volgende bus als status; de marker verandert als de gegevens verouderd zijn.
 - 🔍 **Haltes zoeken** op plaats of straat op een kaart, één halte per rijrichting. Typefouten worden verbeterd.
 - 🚌 **Per halte:** vertrektijden met vertraging en lijn, de volgende vertrektijd, lijnen, eventueel een sensor per lijn, en een indicator *Live vertrek*.
 - ♿ **Per vertrek:** soort vervoer, rolstoeltoegankelijkheid en het rit-id van OVapi, als de vervoerder die meestuurt.
-- 📍 **Slim verversen:** standaard wordt niets opgehaald; ververs met de knop, een schema, of automatisch als een persoon of apparaat in de zone van de halte komt.
+- 📍 **Op tijd verversen in plaats van continu pollen:** standaard wordt niets opgehaald; ververs met de knop, een schema, of automatisch als een persoon of apparaat in de zone van de halte komt.
 - 🔔 **Gebeurtenissen** bij uitgevallen, vertraagde en live bussen.
 - 🛡️ **Zuinig voor OVapi:** haltes delen zo veel mogelijk één verzoek, automatische aanroepen worden gespreid, met back-off per halte, een globale pauze bij herhaalde fouten en volledig respect voor HTTP 429.
 - 🩺 **Reparaties en diagnostiek** (locaties afgeschermd).
@@ -45,7 +59,7 @@ of uitvalt. Reken op 10 tot 15 minuten.
 
 ## 1. Wat je nodig hebt
 
-- Home Assistant **2026.2 of nieuwer**.
+- Home Assistant **2026.3 of nieuwer**.
 - Geen API-sleutel: OVapi is open.
 - Voor verversen in de zone: een of meer **personen** of **apparaten** (`device_tracker`) met een locatie.
 
@@ -123,7 +137,7 @@ Het **Kaart**-paneel in de zijbalk toont alleen personen, zones en trackers; geb
 | Entiteit | Inhoud |
 |---|---|
 | **Vertrektijden** | `14:05 (Line 74)`, `No departures` of `Refresh data`; het attribuut `departures` bevat alle komende bussen |
-| **Volgende vertrek** | tijdstip van de volgende bus (attributen: lijn, bestemming, vertraging, `live`) |
+| **Volgende vertrek** | tijdstip van de volgende bus, in hele minuten; het icoon volgt de soort vervoer (bus, tram, metro, veerboot). Attributen: `summary` (`26 → IJburg (+3 min)`), lijn, bestemming, vertraging, `live` |
 | **Lijnen** / **Lijn 34**, … | lijnen in de gegevens; eventueel een sensor per lijn |
 | **Live vertrek** | aan zolang er echt een bus rijdt (`DRIVING` / `ARRIVED`) |
 | **Vertrekgebeurtenissen** | gebeurtenis-entiteit: `cancelled`, `delayed`, `live` (stap 9) |
@@ -189,7 +203,7 @@ response_variable: bus
 ```
 
 Het antwoord bevat `departures` (op tijd gesorteerd) en `stops`. Elk vertrek heeft `stop`, `line`,
-`destination`, `time`, `planned`, `expected`, `minutes_until`, `delay_min`, `status`, `live`,
+`destination`, `summary`, `time`, `planned`, `expected`, `minutes_until`, `delay_min`, `status`, `live`,
 `transport_type`, `wheelchair_accessible` en `journey_id`.
 
 ## 9. Vertrekgebeurtenissen
@@ -219,6 +233,32 @@ actions:
 ```
 
 ## 10. Voorbeelden: dashboard en blueprint
+
+**Tegelkaart** zonder templates: de tijd tot de volgende bus met lijn, bestemming en vertraging
+(`over 4 minuten · 26 → IJburg (+2 min)`):
+
+```yaml
+type: tile
+entity: sensor.ovapi_voorbeeldstad_markt_next_departure
+state_content:
+  - state
+  - summary
+```
+
+**Tijd om te gaan:** een melding 8 minuten voor de volgende bus, direct op het tijdstip van *Volgende vertrek*.
+Die volgt de laatste gegevens; combineer hem dus met een verversfrequentie of zonebezoek voor die halte:
+
+```yaml
+triggers:
+  - trigger: time
+    at:
+      entity_id: sensor.ovapi_voorbeeldstad_markt_next_departure
+      offset: "-00:08:00"
+actions:
+  - action: notify.mobile_app_telefoon
+    data:
+      message: "Tijd om te gaan: {{ state_attr('sensor.ovapi_voorbeeldstad_markt_next_departure', 'summary') }}"
+```
 
 **Markdown-kaart** met de volgende vijf vertrekken (♿ als de bus rolstoeltoegankelijk is):
 

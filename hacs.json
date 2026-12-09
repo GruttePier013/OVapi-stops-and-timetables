@@ -1,7 +1,7 @@
 {
   "name": "OVapi bus departures",
   "country": "NL",
-  "homeassistant": "2026.2.0",
+  "homeassistant": "2026.3.0",
   "zip_release": true,
   "filename": "ovapi_bus_departures.zip"
 }

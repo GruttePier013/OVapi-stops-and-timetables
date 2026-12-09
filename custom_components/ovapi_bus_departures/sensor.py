@@ -29,7 +29,14 @@ from .const import (
     STATIC_URL,
 )
 from .coordinator import DutchBusConfigEntry, StopCoordinator
-from .parser import distance_m, next_departure_text, summarize
+from .parser import (
+    distance_m,
+    first_transport_type,
+    minute_floor,
+    next_departure_text,
+    summarize,
+    transport_icon,
+)
 
 
 async def async_setup_entry(
@@ -72,6 +79,11 @@ def _setup_line_sensors(c: StopCoordinator, async_add_entities: AddEntitiesCallb
 
     add_new()
     c.entry.async_on_unload(c.async_add_listener(add_new))
+
+
+def _all(c: StopCoordinator) -> list[dict[str, Any]]:
+    """Every parsed departure of the stop (cancelled and departed ones included): fallback for the icon."""
+    return c.data["departures"] if c.data else []
 
 
 class DutchBusEntity(CoordinatorEntity[StopCoordinator]):
@@ -161,9 +173,14 @@ class NextDeparture(MinuteTickerMixin, DutchBusEntity, SensorEntity):
         super().__init__(coordinator, "next_departure")
 
     @property
+    def icon(self) -> str:
+        c = self.coordinator
+        return transport_icon(first_transport_type(c.state_view(), c.view_full(), _all(c)), "mdi:bus-clock")
+
+    @property
     def native_value(self) -> datetime | None:
         view = self.coordinator.state_view()
-        return dt_util.utc_from_timestamp(view[0]["exp"]) if view else None
+        return dt_util.utc_from_timestamp(minute_floor(view[0]["exp"])) if view else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -172,6 +189,7 @@ class NextDeparture(MinuteTickerMixin, DutchBusEntity, SensorEntity):
             return {}
         d = view[0]
         return {
+            "summary": d["summary"],
             "live": d["live"],
             "line_name": d["line_name"],
             "direction": d["direction"],
@@ -283,7 +301,10 @@ class Departures(MinuteTickerMixin, DutchBusEntity, SensorEntity):
 
     @property
     def icon(self) -> str:
-        return "mdi:sync-off" if self.coordinator.is_stale() else "mdi:bus-clock"
+        c = self.coordinator
+        if c.is_stale():
+            return "mdi:sync-off"
+        return transport_icon(first_transport_type(c.state_view(), c.view_full(), _all(c)), "mdi:bus-clock")
 
     @property
     def native_value(self) -> str | None:
@@ -318,7 +339,6 @@ class LineDeparture(MinuteTickerMixin, DutchBusEntity, SensorEntity):
     """Next departure of one line at this stop (optional, enable under Configure → Settings)."""
 
     _attr_device_class = SensorDeviceClass.TIMESTAMP
-    _attr_icon = "mdi:bus"
 
     def __init__(self, coordinator: StopCoordinator, line: str) -> None:
         super().__init__(coordinator, f"line_{line}")
@@ -333,9 +353,15 @@ class LineDeparture(MinuteTickerMixin, DutchBusEntity, SensorEntity):
         return [d for d in view if d["line"] == self._line]
 
     @property
+    def icon(self) -> str:
+        c = self.coordinator
+        own = [d for d in _all(c) if d.get("line") == self._line]
+        return transport_icon(first_transport_type(self._items(), own), "mdi:bus")
+
+    @property
     def native_value(self) -> datetime | None:
         items = self._items(state=True)
-        return dt_util.utc_from_timestamp(items[0]["exp"]) if items else None
+        return dt_util.utc_from_timestamp(minute_floor(items[0]["exp"])) if items else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -345,6 +371,7 @@ class LineDeparture(MinuteTickerMixin, DutchBusEntity, SensorEntity):
         d = items[0]
         return {
             "line": self._line,
+            "summary": d["summary"],
             "destination": d["destination"],
             "planned": d["planned"],
             "minutes_until": d["minutes_until"],
