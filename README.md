@@ -7,6 +7,8 @@
 
 <h1 align="center">OVapi bus departures for Home Assistant</h1>
 
+<h3 align="center">🇳🇱 Map bus, tram and metro stops on your HA map and get all departure times: when you are nearby, or based on triggers and your own automations.</h3>
+
 <p align="center">
   Live departure times of <b>Dutch buses</b> (optionally trams, metros and ferries) in Home Assistant, via <a href="https://v0.ovapi.nl">OVapi</a>.<br>
   Find stops on a map, see delays and cancellations, and refresh only when you are on your way.
@@ -15,8 +17,6 @@
 <p align="center">
   <a href="https://github.com/GruttePier013/OVapi-stops-and-timetables/releases"><img src="https://img.shields.io/github/v/release/GruttePier013/OVapi-stops-and-timetables" alt="Release"></a>
   <a href="https://github.com/hacs/integration"><img src="https://img.shields.io/badge/HACS-Custom-41BDF5.svg" alt="HACS Custom"></a>
-  <a href="https://github.com/GruttePier013/OVapi-stops-and-timetables/actions/workflows/validate.yml"><img src="https://github.com/GruttePier013/OVapi-stops-and-timetables/actions/workflows/validate.yml/badge.svg" alt="Validate"></a>
-  <a href="https://github.com/GruttePier013/OVapi-stops-and-timetables/actions/workflows/test.yml"><img src="https://github.com/GruttePier013/OVapi-stops-and-timetables/actions/workflows/test.yml/badge.svg" alt="Test"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2026.3%2B-blue.svg" alt="Home Assistant 2026.3+">
   <img src="https://img.shields.io/badge/IoT%20class-cloud%20polling-orange.svg" alt="Cloud polling">
   <a href="https://analytics.home-assistant.io/custom_integrations.json"><img src="https://img.shields.io/badge/dynamic/json?url=https://analytics.home-assistant.io/custom_integrations.json&query=$.ovapi_bus_departures.total&label=Usage&suffix=%20installs&cacheSeconds=15600" alt="Installs"></a>
@@ -27,30 +27,25 @@
   <a href="#step-1-install"><b>Install</b></a> ·
   <a href="#stop-on-the-map"><b>Stop on the map</b></a> ·
   <a href="#disclaimer-and-use-of-the-ovapi-data"><b>Disclaimer</b></a> ·
-  🇳🇱 <a href="docs/HANDLEIDING.md"><b>Nederlandstalige handleiding</b></a> ·
   📋 <a href="CHANGELOG.md">Changelog</a> ·
-  🧩 <a href="blueprints/automation/ovapi_bus_departures/bus_leaves_soon.yaml">Blueprint</a>
+  🧩 <a href="blueprints/automation/ovapi_bus_departures/bus_leaves_soon.yaml">Blueprint</a> |
+  🇳🇱 <a href="docs/HANDLEIDING.md"><b>Nederlandstalige handleiding</b></a>
 </p>
 
 > [!IMPORTANT]
-> **Unofficial integration.** It reads the free, community-run OVapi service. OVapi offers it without any
-> guarantee, asks every client to keep the load low, and says that the GOVI licence applies to the data
-> and that you may not store it for more than 30 minutes. Use it for personal, non-commercial purposes
-> and at your own risk. Read the [disclaimer](#disclaimer-and-use-of-the-ovapi-data) before you install.
+> **Unofficial integration.** It reads the free, community-run OVapi service. OVapi offers it without any guarantee, asks every client to keep the load low, and says that the GOVI licence applies to the data and that you may not store it for more than 30 minutes. Use it for personal, non-commercial purposes and at your own risk. Read the [disclaimer](#disclaimer-and-use-of-the-ovapi-data) before you install.
+
+<br>
 
 > [!TIP]
-> **Fresh data when you need it, not polling every 30 seconds.** Many transit integrations ask their API for
-> every stop every 30 to 60 seconds, day and night. This one does not poll by default (*Never*). It asks
-> OVapi only at the moment the data is going to be used:
-> - 📍 **when you come near the stop:** a person or device enters the stop's zone (one refresh on entry, then
->   every 2 to 15 minutes while someone is there, stopping after the time you choose), optionally **only while
->   someone is getting closer**;
-> - 🗓️ **on a schedule you pick per stop**, for example every 30 minutes between 06:00 and 09:00 on your commute;
-> - 👆 **on demand:** the *Refresh* button, or the `refresh` action from your own automation (alarm clock,
->   leaving work, opening a dashboard, …).
+> **Fresh data when you need it, not polling every 30 seconds.** Many transit integrations ask their API for every stop every 30 to 60 seconds, day and night. This one does not poll by default (*Never*). It asks OVapi only at the moment the data is going to be used:
 >
-> Between refreshes the minutes until departure count down by themselves, without a call. Stops are combined
-> into as few requests as possible. See [Refreshing](#refreshing).
+> - 📍 **When you come near the stop:** a person or device enters the stop's zone (one refresh on entry, then every 2 to 15 minutes while someone is there, stopping after the time you choose), optionally **only while someone is getting closer**.
+> - 🗓️ **On a schedule you pick per stop**, for example every 30 minutes between 06:00 and 09:00 on your commute.
+> - 👆 **On demand:** the *Refresh* button, or the `refresh` action from your own automation (alarm clock, leaving work, opening a dashboard, …).
+>
+> Between refreshes the minutes until departure count down by themselves, without a call. Stops are combined into as few requests as possible. See [Refreshing](#refreshing).
+
 
 ---
 
@@ -77,9 +72,18 @@
 
 The *Stop on map* sensor has a position and a picture, so it shows as a marker:
 
-| <img src="custom_components/ovapi_bus_departures/static/stop_marker.png" width="64" alt="Stop marker"> | <img src="custom_components/ovapi_bus_departures/static/stop_unknown.png" width="64" alt="Stop with question mark"> |
-|:---:|:---:|
-| **Current bus data** available | **Refresh data:** stale, or no bus left; press *Refresh* |
+<div align="center">
+<table>
+  <tr>
+    <td align="left"><img src="custom_components/ovapi_bus_departures/static/stop_marker.png" width="64" alt="Stop marker"></td>
+    <td align="left"><img src="custom_components/ovapi_bus_departures/static/stop_unknown.png" width="64" alt="Stop with question mark"></td>
+  </tr>
+  <tr>
+    <td align="left"><b>Current bus data</b><br>available</td>
+    <td align="left"><b>Refresh data:</b> stale, or no bus left;<br>press <i>Refresh</i></td>
+  </tr>
+</table>
+</div>
 
 - The state is readable text such as `Line 74 at 14:07 (+2 min)`.
 - The pictures come with the integration and are served by your own Home Assistant: nothing is loaded from
