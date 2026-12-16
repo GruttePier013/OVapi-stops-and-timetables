@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -11,12 +12,18 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
-from homeassistant.helpers.event import async_call_later, async_track_time_change, async_track_time_interval
+from homeassistant.helpers.event import (
+    async_call_later,
+    async_track_point_in_utc_time,
+    async_track_time_change,
+    async_track_time_interval,
+)
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
 from .api import DutchBusApi, OvapiBlocked
 from .const import (
+    APPROACH_ZONE_MIN_M,
     AUTO_MIN_GAP,
     CONF_DELAY_EVENT_MIN,
     CONF_LIVE_ONLY,
@@ -30,15 +37,27 @@ from .const import (
     DEFAULT_PROXIMITY_RADIUS,
     DEFAULT_STALE_HOURS,
     DEFAULT_ZONE_COOLDOWN,
+    DEPARTURE_REFRESH_LEAD_S,
     DOMAIN,
     GRACE_SECONDS,
     MANUAL_MIN_GAP,
     MIN_APPROACH_REFRESH_GAP,
     STOP_BACKOFF_BASE,
     STOP_BACKOFF_MAX,
+    TRIG_AUTO,
+    TRIG_DEPARTURE,
+    TRIG_EMPTY,
+    TRIG_MANUAL,
+    TRIG_SCHEDULE,
+    TRIG_ZONE_APPROACH,
+    TRIG_ZONE_ARRIVAL,
+    TRIG_ZONE_ENTER,
+    TRIG_ZONE_INTERVAL,
+    TRIGGER_HISTORY,
+    WALK_SPEED_MS,
 )
 from .defaults import get_protection
-from .health import StopHealth
+from .health import StopHealth, TriggerLog
 from .parser import (
     build_view,
     count_passes,
@@ -92,6 +111,7 @@ class StopCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         stop: dict[str, Any],
         texts: Texts | None = None,
         health: StopHealth | None = None,
+        trigger_log: TriggerLog | None = None,
     ) -> None:
         self.t = texts or Texts()
         self.health = health
@@ -115,14 +135,33 @@ class StopCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.nearby: dict[str, int] = {}  # person entity -> distance in m (inside the radius)
         self.nearest_m: int | None = None
         self.nearest_entity: str | None = None
+        # followed persons whose position is only a zone (presence by router/Bluetooth or zone-only tracking):
+        # they can enter the zone, but approaching cannot be measured for them
+        self.zone_positioned: set[str] = set()
+        # person -> until when they count as approaching; only persons inside the approach zone (tracker)
         self.approach_until: dict[str, datetime] = {}
-        self.approach_pending = False  # someone got closer since the last interval refresh
+        # persons inside the approach zone who got closer since the last interval refresh
+        self.approach_pending: set[str] = set()
+        # refresh triggers (newest first) and the trigger of the last refresh that brought data
+        self.trigger_log = trigger_log
+        self.triggers: deque[dict[str, str]] = deque(
+            trigger_log.get(self.key) if trigger_log else [], maxlen=TRIGGER_HISTORY
+        )  # restored after a restart
+        self.last_fetch_trigger: str | None = next(
+            (t["trigger"] for t in self.triggers if t.get("result") in ("ok", "part")), None
+        )
+        self._trigger_listeners: set[CALLBACK_TYPE] = set()
+        self._refreshing = False
         # visit bookkeeping
         self._visit_start: datetime | None = None
+        self._left_at: dict[str, datetime] = {}  # person -> when they left the zone during this visit
         self._window_expired = False
         self._unsub_zone: CALLBACK_TYPE | None = None
         self._unsub_window: CALLBACK_TYPE | None = None
         self._unsub_cooldown: CALLBACK_TYPE | None = None
+        self._unsub_departure: CALLBACK_TYPE | None = None
+        self._departure_done = False  # the departure-aware refresh of this visit already happened
+        self.departure_refresh_at: datetime | None = None
         # error protection
         self.max_errors: int = get_protection(entry.options)[CONF_MAX_ERRORS]
         self.consecutive_failures = 0
@@ -148,18 +187,29 @@ class StopCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         ir.async_delete_issue(hass, DOMAIN, issue_id(self.key))  # fresh state after a reload
 
     # ---- refresh entry points
-    async def async_auto_refresh(self) -> None:
-        """Automatic refresh (schedule, zone): honours pause, backoff and the API circuit breaker."""
-        if self.paused or self.api.blocked or time.monotonic() < self._backoff_until:
-            _LOGGER.debug("Automatic refresh of %s skipped (paused or backing off)", self.key)
-            return
-        if time.monotonic() - self.last_fetch_monotonic < AUTO_MIN_GAP:
-            _LOGGER.debug("Automatic refresh of %s skipped (refreshed less than %s s ago)", self.key, AUTO_MIN_GAP)
+    async def async_auto_refresh(self, trigger: str = TRIG_AUTO) -> None:
+        """Automatic refresh (schedule, zone): honours pause, backoff, the API circuit breaker and rate limit."""
+        now = time.monotonic()
+        skip = (
+            "paus"
+            if self.paused
+            else "rate"
+            if self.api.rate_limited
+            else "blk"
+            if self.api.blocked
+            else "boff"
+            if now < self._backoff_until
+            else "gap"
+            if now - self.last_fetch_monotonic < AUTO_MIN_GAP
+            else None
+        )
+        if skip:
+            self._record_trigger(trigger, skip)
             return
         self._auto = True
-        await self.async_refresh()
+        await self._async_run_refresh(trigger)
 
-    async def async_manual_refresh(self) -> None:
+    async def async_manual_refresh(self, trigger: str = TRIG_MANUAL) -> None:
         """Manual refresh (button, action): bypasses pause, backoff and pacing; success resumes a paused stop.
 
         It does not bypass an OVapi rate limit (HTTP 429): until its ``Retry-After`` has passed nothing is sent.
@@ -168,22 +218,64 @@ class StopCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         for example one triggered by the state change that a refresh itself causes.
         """
         if time.monotonic() - self.last_fetch_monotonic < MANUAL_MIN_GAP:
-            _LOGGER.debug("Manual refresh of %s skipped (refreshed less than %s s ago)", self.key, MANUAL_MIN_GAP)
+            self._record_trigger(trigger, "gap")
             return
         self._auto = False
-        await self.async_refresh()
+        await self._async_run_refresh(trigger)
 
-    def _start_auto_refresh(self) -> None:
+    async def _async_run_refresh(self, trigger: str) -> None:
+        """One refresh at a time per stop; the outcome is recorded with its trigger."""
+        if self._refreshing:
+            self._record_trigger(trigger, "busy")
+            return
+        self._refreshing = True
+        try:
+            await self.async_refresh()
+        finally:
+            self._refreshing = False
+        if not self.last_update_success:
+            result = "fail"
+        else:
+            result = "part" if self.data and self.data.get("partial") else "ok"
+            self.last_fetch_trigger = trigger
+        self._schedule_departure_refresh()  # new departure times: plan again (before the sensors are written)
+        self._record_trigger(trigger, result)
+
+    def _start_auto_refresh(self, trigger: str) -> None:
         """Run an automatic refresh in the background; it is cancelled when the entry unloads."""
         self.entry.async_create_background_task(
-            self.hass, self.async_auto_refresh(), f"{DOMAIN} automatic refresh {self.key}"
+            self.hass, self.async_auto_refresh(trigger), f"{DOMAIN} automatic refresh {self.key}"
         )
+
+    # ---- trigger bookkeeping: why did (or didn't) this stop refresh?
+    @callback
+    def _record_trigger(self, trigger: str, result: str) -> None:
+        self.triggers.appendleft(
+            {"at": dt_util.now().replace(microsecond=0).isoformat(), "trigger": trigger, "result": result}
+        )
+        _LOGGER.debug("%s: refresh trigger %s -> %s", self.key, trigger, result)
+        if self.trigger_log is not None:
+            self.trigger_log.set(self.key, list(self.triggers))
+        for cb in list(self._trigger_listeners):
+            cb()
+
+    def recent_triggers(self, count: int = 10) -> list[str]:
+        """Compact form for an attribute, newest first: ``["14:05:12 ZENT ok", "14:00:00 SCHD gap"]``."""
+        return [f"{t['at'][11:19]} {t['trigger']} {t['result']}" for t in list(self.triggers)[:count]]
+
+    @callback
+    def async_add_trigger_listener(self, cb: CALLBACK_TYPE) -> CALLBACK_TYPE:
+        """Called after every recorded trigger (also skipped ones); the 'Updated' sensor listens."""
+        self._trigger_listeners.add(cb)
+        return lambda: self._trigger_listeners.discard(cb)
 
     # ---- refreshing in the zone: one 'visit' with a window
     #  - first person inside: refresh once (real entries only, at least MIN_APPROACH_REFRESH_GAP after the previous one)
     #    and then every X minutes
     #  - after 'stop after' minutes refreshing stops, even if you are still there
     #  - a new visit only starts once the zone was empty for the cooldown time
+    #  - another person who arrives during a visit (or its cooldown) refreshes too and restarts the window,
+    #    unless that same person left the zone less than the cooldown time ago (GPS flapping at the edge)
     #  - with 'approach only' the interval refreshes only happen while someone is getting closer
     def _cancel(self, *names: str) -> None:
         for name in names:
@@ -193,10 +285,15 @@ class StopCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 unsub()
 
     @property
+    def approach_zone_m(self) -> int:
+        """Invisible zone in which approaching is measured: the radius, but at least APPROACH_ZONE_MIN_M."""
+        return max(self.proximity_radius, APPROACH_ZONE_MIN_M)
+
+    @property
     def approaching(self) -> bool:
-        """True while a person inside the zone recently got closer to the stop."""
+        """True while a person inside the approach zone recently got closer to the stop."""
         now = dt_util.utcnow()
-        return any(until > now and entity in self.nearby for entity, until in self.approach_until.items())
+        return any(until > now for until in self.approach_until.values())
 
     @callback
     def _start_window(self) -> None:
@@ -214,7 +311,8 @@ class StopCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def _window_end(self, _now: datetime) -> None:
         self._unsub_window = None
         self._window_expired = True
-        self._cancel("_unsub_zone")
+        self._cancel("_unsub_zone", "_unsub_departure")
+        self.departure_refresh_at = None
 
     @callback
     def _start_interval(self) -> None:
@@ -228,27 +326,89 @@ class StopCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _async_zone_tick(self, _now: datetime) -> None:
         if not (self.refresh_on_approach and self.nearby and not self._window_expired):
             return
-        if self.approach_only:
-            if not self.approach_pending:
-                return
-            self.approach_pending = False
-        await self.async_auto_refresh()
+        if not self.approach_only:
+            await self.async_auto_refresh(TRIG_ZONE_INTERVAL)
+            return
+        # someone got closer since the previous tick and is still inside the approach zone
+        # (the tracker removes persons from approach_pending as soon as they leave it)
+        if not self.approach_pending:
+            return
+        self.approach_pending.clear()
+        await self.async_auto_refresh(TRIG_ZONE_APPROACH)
 
     @callback
-    def _visit_enter(self, trigger: bool) -> None:
+    def _visit_enter(self, trigger: bool, arrived: list[str]) -> None:
+        """Persons in ``arrived`` entered the zone radius (the zone may already have others in it)."""
         self._cancel("_unsub_cooldown")
-        if self._visit_start is not None:  # back within the cooldown time: same visit, no new start
-            return
-        self._visit_start = dt_util.utcnow()
-        self.approach_pending = False  # the entry refresh covers the approach so far
-        if trigger and time.monotonic() - self.last_fetch_monotonic >= MIN_APPROACH_REFRESH_GAP:
-            self._start_auto_refresh()
+        now = dt_util.utcnow()
+        cooldown = timedelta(minutes=self.zone_cooldown_min)
+        new = [e for e in arrived if (left := self._left_at.pop(e, None)) is None or now - left >= cooldown]
+        if self._visit_start is None:
+            reason = TRIG_ZONE_ENTER
+        elif new:
+            reason = TRIG_ZONE_ARRIVAL  # someone else arrives during the visit: refresh for them as well
+        else:
+            return  # the same person(s) back within the cooldown time: same visit, nothing new
+        self._visit_start = now
+        self.approach_pending.clear()  # the entry refresh covers the approach so far
+        self._departure_done = False  # every arrival gets its own departure-aware refresh
         self._start_window()
         self._start_interval()
+        self._schedule_departure_refresh()  # planned again once the entry refresh brings new times
+        if trigger:
+            if time.monotonic() - self.last_fetch_monotonic >= MIN_APPROACH_REFRESH_GAP:
+                self._start_auto_refresh(reason)
+            else:
+                self._record_trigger(reason, "gap")
+
+    # ---- departure-aware refresh: once per visit, just before you would have to walk to the next departure
+    @callback
+    def _schedule_departure_refresh(self) -> None:
+        """Plan one refresh at (next reachable departure - walking time - lead) while someone is in the zone.
+
+        Not with 'On entry (once)' as zone frequency, not after the visit window, and only once per visit (a new
+        person arriving gets a new one). The time follows the nearest person in the zone and the latest data.
+        """
+        self._cancel("_unsub_departure")
+        self.departure_refresh_at = None
+        if (
+            self._visit_start is None
+            or self._window_expired
+            or self._departure_done
+            or not self.refresh_on_approach
+            or self.zone_interval_min is None
+            or not self.nearby
+            or not self.data
+        ):
+            return
+        walk = timedelta(seconds=min(self.nearby.values()) / WALK_SPEED_MS + DEPARTURE_REFRESH_LEAD_S)
+        now = dt_util.utcnow()
+        earliest = now + timedelta(seconds=AUTO_MIN_GAP)
+        at = next(
+            (t for d in self.state_view() if (t := dt_util.utc_from_timestamp(d["exp"]) - walk) >= earliest),
+            None,
+        )
+        if at is None:
+            return
+        if self.zone_stop_after_min is not None and at > self._visit_start + timedelta(
+            minutes=self.zone_stop_after_min
+        ):
+            return  # after the visit window: no refresh
+        self.departure_refresh_at = at
+        self._unsub_departure = async_track_point_in_utc_time(self.hass, self._async_departure_refresh, at)
+
+    async def _async_departure_refresh(self, _now: datetime) -> None:
+        self._unsub_departure = None
+        self.departure_refresh_at = None
+        if self._visit_start is None or not self.nearby or self._window_expired:
+            return
+        self._departure_done = True
+        await self.async_auto_refresh(TRIG_DEPARTURE)
 
     @callback
     def _visit_leave(self) -> None:
-        self._cancel("_unsub_cooldown")
+        self._cancel("_unsub_cooldown", "_unsub_departure")
+        self.departure_refresh_at = None
         if self.zone_cooldown_min <= 0:
             self._visit_end()
             return
@@ -256,8 +416,12 @@ class StopCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     @callback
     def _visit_end(self, _now: datetime | None = None) -> None:
-        self._cancel("_unsub_zone", "_unsub_window", "_unsub_cooldown")
+        self._cancel("_unsub_zone", "_unsub_window", "_unsub_cooldown", "_unsub_departure")
+        self.departure_refresh_at = None
+        self._departure_done = False
         self._visit_start = None
+        self._left_at.clear()
+        self.approach_pending.clear()
         self._window_expired = False
 
     @callback
@@ -268,10 +432,11 @@ class StopCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return
         if self._visit_start is None:
             if self.nearby:
-                self._visit_enter(trigger=False)
+                self._visit_enter(trigger=False, arrived=list(self.nearby))
             return
         self._start_window()
         self._start_interval()
+        self._schedule_departure_refresh()
 
     @callback
     def async_add_tick_listener(self, cb: CALLBACK_TYPE) -> CALLBACK_TYPE:
@@ -316,15 +481,20 @@ class StopCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._view_cache = None
 
     def _refresh_when_empty(self, now: datetime) -> None:
-        """When the last bus is gone, refresh once (daytime only) instead of waiting for the next schedule."""
+        """When the last bus is gone, refresh once (daytime only) instead of waiting for the next schedule.
+
+        Only for a stop that refreshes on its own anyway (a schedule other than 'never') or during a visit:
+        with schedule 'never' and nobody near, the stop must not poll OVapi behind the user's back.
+        """
         if not self.data:
             return
         if self.view():
             self._had_departures = True
         elif self._had_departures:
             self._had_departures = False  # once per transition, so an empty answer cannot cause a loop
-            if DAY_START_HOUR <= dt_util.as_local(now).hour < DAY_END_HOUR:
-                self._start_auto_refresh()
+            in_use = self.schedule != "never" or self._visit_start is not None
+            if in_use and DAY_START_HOUR <= dt_util.as_local(now).hour < DAY_END_HOUR:
+                self._start_auto_refresh(TRIG_EMPTY)
 
     # ---- refresh schedule (set by the select entity)
     def set_schedule(self, key: str) -> None:
@@ -344,7 +514,7 @@ class StopCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._unsub_schedule = []
 
     async def _async_scheduled_refresh(self, _now: datetime) -> None:
-        await self.async_auto_refresh()
+        await self.async_auto_refresh(TRIG_SCHEDULE)
 
     async def async_shutdown(self) -> None:
         self._cancel_schedule()
@@ -354,6 +524,7 @@ class StopCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._unsub_tick = None
         self._tick_listeners.clear()
         self._proximity_listeners.clear()
+        self._trigger_listeners.clear()
         self._event_listeners.clear()
         await super().async_shutdown()
 
@@ -494,6 +665,10 @@ class StopCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 coords.append((info["lat"], info["lon"]))
             departures += parse_passes(res, code, dt_util.DEFAULT_TIME_ZONE)
         departures = dedupe_departures(departures)  # one journey via two TPC codes of this stop: show it once
+        # OVapi paused or rate limited for every code: not the stop's fault, so no error count and no pause
+        blocked = [r for r in results.values() if isinstance(r, OvapiBlocked)]
+        if blocked and len(blocked) == len(self.tpc_codes):
+            raise blocked[0]
         # Like the YAML availability: available as soon as at least one source answers
         if len(errors) == len(self.tpc_codes):
             raise UpdateFailed(f"Fetching OVapi departures failed ({'; '.join(errors)})")
@@ -586,15 +761,21 @@ class StopCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     ) -> None:
         if nearby == self.nearby and nearest == self.nearest_m and nearest_entity == self.nearest_entity:
             return
-        was_empty = not self.nearby
+        previous = self.nearby
         self.nearby = nearby
         self.nearest_m = nearest
         self.nearest_entity = nearest_entity
         if self.refresh_on_approach:
-            if nearby and was_empty:
-                self._visit_enter(trigger)
-            elif not nearby and not was_empty:
+            now = dt_util.utcnow()
+            for entity in previous.keys() - nearby.keys():
+                self._left_at[entity] = now
+            arrived = [e for e in nearby if e not in previous]
+            if arrived:
+                self._visit_enter(trigger, arrived)
+            elif not nearby and previous:
                 self._visit_leave()
+            elif self._visit_start is not None and nearby != previous:
+                self._schedule_departure_refresh()  # the nearest person moved: another walking time
         for cb in list(self._proximity_listeners):
             cb()
 

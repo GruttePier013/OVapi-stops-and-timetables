@@ -14,7 +14,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.target import TargetSelection, async_extract_referenced_entity_ids
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, SERVICE_GET_DEPARTURES, SERVICE_REFRESH
+from .const import DOMAIN, SERVICE_GET_DEPARTURES, SERVICE_REFRESH, TRIG_ACTION
 from .coordinator import StopCoordinator
 from .parser import distance_m
 
@@ -119,7 +119,7 @@ def async_register_services(hass: HomeAssistant) -> None:
         selected, targeted = _targeted(hass, call, coordinators)
         if targeted:
             coordinators = selected
-        await asyncio.gather(*(c.async_manual_refresh() for c in coordinators.values()), return_exceptions=True)
+        await asyncio.gather(*(c.async_manual_refresh(TRIG_ACTION) for c in coordinators.values()), return_exceptions=True)
 
     async def _get_departures(call: ServiceCall) -> ServiceResponse:
         """Upcoming departures of the targeted stops and/or the stops inside a zone; no request to OVapi."""

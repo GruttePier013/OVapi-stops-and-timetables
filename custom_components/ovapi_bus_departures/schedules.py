@@ -39,7 +39,7 @@ ZONE_INTERVALS: dict[str, float | None] = {
     "every_10_min": 10,
     "every_15_min": 15,
 }
-DEFAULT_ZONE_INTERVAL = "every_5_min"
+DEFAULT_ZONE_INTERVAL = "every_2_min"  # walking (~1.4 m/s) crosses a 500 m zone in ~6 min: 2-3 approach ticks
 
 # How long one visit keeps refreshing (minutes); None = unlimited
 ZONE_STOP_AFTER: dict[str, int | None] = {

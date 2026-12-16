@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.1.4]
+### Changed
+- **Refresh frequency in zone: every 2 minutes by default** (was 5). People walk to a stop: at about 5 km/h you cross the default 500 m zone in some 6 minutes, so a 5-minute tick gave at most one refresh on the way. With *Refresh only when approaching* (on by default) a refresh only happens while someone is getting closer, so standing at the stop costs nothing. Existing stops keep their setting; it applies to new stops and to *Configure → Settings → defaults*.
+
+### Fixed
+- **_Refresh only when approaching_ no longer fires for people outside the zone.** Before, any person getting 25 m closer to the stop counted, wherever they were: someone driving towards it from kilometers away, or another followed person's location updates, made the stop refresh at the next zone interval as long as anyone stood inside the zone. Now only persons **inside the approach zone** count (the zone radius, at least 300 m; see below), and the distance is measured from the moment they entered it.
+- **GPS jitter no longer counts as approaching.** The distance must shrink by at least 25 m *and* by more than the combined `gps_accuracy` of the two fixes. A phone lying still whose position jumps a few tens of meters stays put. Fixes less accurate than 100 m (cell towers, Wi-Fi) are not used to detect approaching, and neither is a position taken from a zone (presence by router or Bluetooth).
+- The zone interval refresh with _approach only_ also requires that the person who approached is still inside the zone. A person who leaves the zone stops counting as approaching right away.
+- **A second person arriving at the stop now gets a refresh too.** Before, persons in the zone shared one visit: someone arriving while another person was there (or had just left, within the cool-down) got no refresh, and nothing at all once the visit's *stop after* time had passed. Now every person who arrives refreshes the stop (code `ZNEW`) and restarts the visit window; only the same person returning within the cool-down does not.
+- **Small radius:** approaching is measured in an invisible *approach zone* of at least 300 m. With a radius of, say, 100 m there was no room to see anyone get closer.
+- **Zone edge hysteresis:** someone inside the zone only leaves it beyond the radius plus 50 m (or plus their GPS accuracy), so a phone at the edge no longer flaps in and out. A very rough fix (accuracy worse than the radius and 100 m, such as a cell tower) no longer starts a visit.
+- **Refresh when the last bus is gone** (`EMPT`) only happens for a stop with a schedule other than *Never*, or during a visit. With the default *Never* the stop polled OVapi each time the last departure of the day window left, even with nobody near.
+- **An OVapi rate limit or pause no longer counts as an error of the stop.** Automatic refreshes during a rate limit are skipped; before they failed, counted towards the stop's maximum errors and could pause the stop.
+- Only one refresh per stop runs at a time; a second trigger during it is skipped (`busy`).
+
+### Added
+- **Refresh just before you go** (`TDEP`). Once per visit (every arriving person gets one), the stop refreshes at *next departure − walking time − 2 minutes*, with the walking time from the nearest person in the zone at 5 km/h. Delays and cancellations show up at the moment you decide to leave, also for presence by zone only and for someone who stands still with *approach only* on. A bus you can no longer catch is skipped; not with *On entry (once)* and not after the visit window. *Updated* shows `departure_refresh_at`. At most one extra request per arrival.
+- **Refresh triggers with reason codes.** The diagnostic sensor *Updated* has `trigger` (why the last data was fetched; kept in the history) and `recent_triggers` (the last 10 attempts, also skipped ones, such as `14:05:12 ZENT ok`). The diagnostics hold the last 20 and debug logging writes every one. Codes: `STRT` `SCHD` `ZENT` `ZNEW` `ZINT` `ZAPR` `TDEP` `EMPT` `BTN` `BALL` `ACT`; results `ok` `part` `fail` `gap` `busy` `paus` `boff` `blk` `rate`. See *Why did a stop refresh?* in the README.
+- **Refresh triggers survive a restart**: they are stored (written at most once a minute and on shutdown), so `recent_triggers` and the diagnostics still show what happened before a restart.
+- **GPS glitches are ignored**: a fix that jumps more than 1 km from the previous one, faster than 250 km/h, only counts once a newer fix confirms it (within 250 m). Until then the previous position is used, so a glitch can no longer start a visit or a refresh. A phone that was off for a while and comes back far away is not a glitch. The diagnostics count the ignored jumps.
+- *Distance to person* has `radius_m`, `approach_zone_m` and `position` (`gps`, or `zone` for presence without coordinates: approaching cannot be measured then, so *approach only* gives these persons the arrival refresh only). The diagnostics count persons near the stop by zone only.
+
 ## [1.1.3]
 ### Changed
 - The manifest names the integration's category (`vehicles_transport.public_transport`), so the Marketplace can file it under public transport. Nothing changes for existing installations.

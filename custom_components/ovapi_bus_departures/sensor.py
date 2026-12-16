@@ -290,6 +290,10 @@ class DistanceToPerson(ProximityMixin, DutchBusEntity, SensorEntity):
             "person": (state.name if state else entity_id),
             "in_zone": bool(c.nearby),
             "approaching": c.approaching,
+            "radius_m": c.proximity_radius,
+            "approach_zone_m": c.approach_zone_m,
+            # 'zone': only presence in a zone is known (no GPS), so approaching cannot be measured
+            "position": None if entity_id is None else "zone" if entity_id in c.zone_positioned else "gps",
         }
 
 
@@ -460,15 +464,36 @@ class FetchedCount(MinuteTickerMixin, DutchBusEntity, SensorEntity):
 
 
 class LastUpdate(DutchBusEntity, SensorEntity):
+    """When the data was last fetched, and why (reason codes of the recent refresh triggers)."""
+
     _attr_device_class = SensorDeviceClass.TIMESTAMP
     _attr_entity_category = EntityCategory.DIAGNOSTIC
+    # 'trigger' changes together with the state, so the history shows why each refresh happened;
+    # the list of recent triggers is only for the moment and stays out of the recorder
+    _unrecorded_attributes = frozenset({"recent_triggers"})
 
     def __init__(self, coordinator: StopCoordinator) -> None:
         super().__init__(coordinator, "last_update")
 
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(self.coordinator.async_add_trigger_listener(self.async_write_ha_state))
+
     @property
     def native_value(self) -> datetime | None:
         return self.coordinator.data["fetched"] if self.coordinator.data else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {
+            "trigger": self.coordinator.last_fetch_trigger,
+            "recent_triggers": self.coordinator.recent_triggers(),
+            "departure_refresh_at": (
+                dt_util.as_local(at).replace(microsecond=0).isoformat()
+                if (at := self.coordinator.departure_refresh_at)
+                else None
+            ),
+        }
 
 
 class ErrorCount(DutchBusEntity, SensorEntity):

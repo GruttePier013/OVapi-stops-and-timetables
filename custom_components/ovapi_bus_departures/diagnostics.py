@@ -53,11 +53,19 @@ async def _stop_diagnostics(c: StopCoordinator) -> dict[str, Any]:
             "zone_stop_after_min": c.zone_stop_after_min,
             "zone_cooldown_min": c.zone_cooldown_min,
             "proximity_radius": c.proximity_radius,
+            "approach_zone_m": c.approach_zone_m,
         },
         "proximity": {
             "nearby": len(c.nearby),
             "nearest_m": c.nearest_m,
             "approaching": c.approaching,
+            "approach_pending": len(c.approach_pending),
+            "nearby_by_zone_only": len(c.nearby.keys() & c.zone_positioned),
+        },
+        "refresh": {
+            "last_trigger": c.last_fetch_trigger,
+            "departure_refresh_at": c.departure_refresh_at.isoformat() if c.departure_refresh_at else None,
+            "triggers": list(c.triggers),  # newest first; codes are explained in const.py and the README
         },
         "departures_in_view": len(view),
         "first_departures": view[:3],
@@ -75,6 +83,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: DutchBu
                 "outage": data.api.outage,
                 "paused_for_s": round(data.api.blocked_for),
                 "rate_limited_for_s": round(data.api.rate_limited_for),
+                "ignored_gps_jumps": data.tracker.ignored_jumps if data.tracker else 0,
                 "spacing_s": data.api.spacing,
                 "tls": {
                     "state": data.api.tls_state,  # ok / failed

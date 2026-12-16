@@ -153,7 +153,7 @@ Het **Kaart**-paneel in de zijbalk toont alleen personen, zones en trackers; geb
 | **Vernieuwen als in zone** | schakelaar |
 | **Alleen vernieuwen bij naderen** | schakelaar |
 | **Zone radius** | 500 m |
-| **Vernieuwingsfrequentie in zone** | 5 min (Bij binnenkomst (1x), 2, 5, 10, 15 min) |
+| **Vernieuwingsfrequentie in zone** | 2 min (Bij binnenkomst (1x), 2, 5, 10, 15 min) |
 | **Vernieuwen in zone stoppen na** | 30 min (10, 30, 60, 120 min, Onbeperkt) |
 
 **Diagnose:** gepauzeerd, afstand tot persoon, opgehaalde vertrektijden, bijgewerkt. Standaard
@@ -179,10 +179,54 @@ target:
 
 - Een tweede handmatige verversing binnen 10 seconden wordt genegeerd.
 - **Zonebezoek:** één verversing bij binnenkomst, daarna de gekozen frequentie tot de stoptijd.
-  Personen die tegelijk in de zone zijn, delen één bezoek.
-- Onder *Configureren → Instellingen* kies je welke personen of apparaten meetellen; leeg betekent alle personen.
+  Personen in de zone delen één bezoek, maar **een andere persoon die aankomt** ververst ook en laat het
+  bezoekvenster opnieuw beginnen. Dezelfde persoon die binnen de wachttijd terugkomt niet.
+- **Alleen bij naderen:** alleen personen binnen de *naderzone* tellen: de zone-radius, maar minstens 300 m
+  (een onzichtbare cirkel; er wordt geen Home Assistant-zone gemaakt). De afstand moet minstens 25 m kleiner
+  worden én meer dan de GPS-nauwkeurigheid van beide posities. Posities onnauwkeuriger dan 100 m en
+  zoneposities tellen nooit mee. Iemand die kilometers verderop richting de halte reist, ververst niets.
+- **Vlak voor vertrek** (`TDEP`): één keer per bezoek (elke persoon die aankomt krijgt er een) ververst de halte
+  op *volgend vertrek − looptijd − 2 minuten*. De looptijd is de afstand van de dichtstbijzijnde persoon in de
+  zone bij 5 km/u en beweegt mee. Een bus die je niet meer haalt, wordt overgeslagen. Werkt ook bij alleen
+  zone-aanwezigheid. Niet bij *Bij binnenkomst (1x)* en niet na het bezoekvenster. *Bijgewerkt* toont
+  `departure_refresh_at`.
+- **Zonerand:** wie binnen is, gaat pas weg voorbij de radius plus 50 m (of plus de GPS-nauwkeurigheid), zodat
+  een telefoon op de rand niet steeds in en uit gaat. Een positie die onnauwkeuriger is dan de radius (en
+  100 m) start geen bezoek, en een GPS-sprong ook niet (meer dan 1 km, sneller dan 250 km/u, tot een volgende
+  positie hem bevestigt).
+- Onder *Configureren → Instellingen* kies je welke personen of apparaten meetellen; leeg betekent alle
+  personen (`person`-entiteiten, geen device trackers). Wil je dat niemand een halte ververst, zet dan de
+  schakelaar *Vernieuwen als in zone* van die halte uit.
+
+**Waarom ververste een halte?** De diagnosesensor **Bijgewerkt** heeft twee attributen: `trigger` (waarom de
+laatste gegevens zijn opgehaald; staat in de geschiedenis, dus per verversing terug te zien) en
+`recent_triggers`, de laatste 10 pogingen, nieuwste eerst, bijvoorbeeld `14:05:12 ZENT ok` of
+`14:00:00 SCHD gap`. De diagnostiek-download bevat de laatste 20 en debug-logging schrijft ze allemaal.
+
+| Code | Aanleiding |
+|---|---|
+| `STRT` | eerste verversing na het (her)laden van de integratie |
+| `SCHD` | vernieuwingsfrequentie (schema) |
+| `ZENT` | de eerste gevolgde persoon kwam binnen de zone-radius (begin van een bezoek) |
+| `ZNEW` | nog een gevolgde persoon kwam aan tijdens een bezoek; het bezoekvenster begint opnieuw |
+| `ZINT` | verversing volgens de frequentie in zone (*Alleen vernieuwen bij naderen* uit) |
+| `ZAPR` | verversing in zone omdat iemand dichterbij kwam (*Alleen vernieuwen bij naderen* aan) |
+| `TDEP` | één keer per bezoek, vlak voordat je naar het eerstvolgende haalbare vertrek moet lopen |
+| `EMPT` | het laatste vertrek is weg (overdag; alleen met een schema anders dan *Nooit*, of tijdens een bezoek) |
+| `BTN` / `BALL` | knop *Vernieuwen* van de halte / *Alle haltes vernieuwen* |
+| `ACT` | actie `ovapi_bus_departures.refresh` |
+
+Resultaat: `ok`, `part` (een deel van de TPC-codes mislukte), `fail`; of overgeslagen: `gap` (te kort na de
+vorige), `busy` (er liep al een verversing), `paus` (halte gepauzeerd), `boff` (wachten na fouten), `blk`
+(OVapi gepauzeerd), `rate` (OVapi-limiet). De triggers blijven bewaard na een herstart.
 - Een persoon zonder GPS telt mee op de positie van de zone waarin hij is (`home` of een benoemde
   zone); `unavailable` en `unknown` tellen nooit als nabij.
+- **Alleen zone-aanwezigheid** (router, Bluetooth, of de app met alleen zone-updates): iemand telt als nabij
+  als het middelpunt van zijn zone binnen de radius van de halte ligt; `not_home` zonder coördinaten betekent
+  weg. Zo'n positie beweegt niet, dus *naderen* is niet te meten: met *Alleen vernieuwen bij naderen* aan
+  krijgen deze personen alleen de verversing bij aankomst. Aanwezigheid die flapt (wifi slaapt) ververst één
+  keer, niet per flap. *Afstand tot persoon* toont `position: zone` of `gps`. Tip: een eigen kleine zone
+  rond de halte (of onderweg ernaartoe) geeft zone-gebruikers een duidelijke aankomst.
 
 ## 8. Actie get_departures
 

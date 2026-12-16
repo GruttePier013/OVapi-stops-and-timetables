@@ -16,7 +16,7 @@
           "default_schedule": "How often a stop refreshes itself, independent of the zone. 'Never' = only the button, the zone or your own automations.",
           "default_radius": "Radius around the stop (meters) within which a person counts as 'in the zone'.",
           "default_refresh_on_approach": "Refresh as soon as a followed person enters the zone. If a stop lies inside the Home Assistant home zone, this is off for that stop.",
-          "default_approach_only": "After the first refresh on entry, only refresh when someone got at least 25 m closer.",
+          "default_approach_only": "After the first refresh on entry, only refresh when someone inside the zone got at least 25 m closer (more with an inaccurate GPS fix).",
           "default_zone_interval": "How often to refresh while someone is in the zone. 'On entry' = once per visit.",
           "default_zone_stop_after": "After how many minutes a visit stops refreshing, even if you stay in the zone."
         }
@@ -344,7 +344,7 @@
               "default_schedule": "How often a stop refreshes itself, independent of the zone. 'Never' = only the button, the zone or your own automations.",
               "default_radius": "Radius around the stop (meters) within which a person counts as 'in the zone'.",
               "default_refresh_on_approach": "Refresh as soon as a followed person enters the zone. If a stop lies inside the Home Assistant home zone, this is off for that stop.",
-              "default_approach_only": "After the first refresh on entry, only refresh when someone got at least 25 m closer.",
+              "default_approach_only": "After the first refresh on entry, only refresh when someone inside the zone got at least 25 m closer (more with an inaccurate GPS fix).",
               "default_zone_interval": "How often to refresh while someone is in the zone. 'On entry' = once per visit.",
               "default_zone_stop_after": "After how many minutes a visit stops refreshing, even if you stay in the zone.",
               "apply_existing": "Also set these defaults on the stops that already exist (off by default)."
@@ -630,7 +630,7 @@
       "message": "On: as soon as a followed person enters the zone radius of this stop, the departures are refreshed right away (then at the refresh frequency in zone). If the stop is inside the Home Assistant home zone this is off by default. Followed persons are set under Configure."
     },
     "explain_approach_only": {
-      "message": "On: refreshes in the zone (after the first one on entry) only happen when someone got at least {meters} m closer since the previous refresh."
+      "message": "On: refreshes in the zone (after the first one on entry) only happen when someone inside the approach zone (the radius, at least 300 m) got at least {meters} m closer since the previous refresh (more if their GPS fix is less accurate). Movement outside the zone never counts."
     },
     "no_stop_selected": {
       "message": "Choose at least one stop (device or entity) as target or a zone."

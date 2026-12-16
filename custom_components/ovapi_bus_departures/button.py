@@ -7,6 +7,7 @@ from homeassistant.components.button import ButtonEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .const import TRIG_BUTTON, TRIG_BUTTON_ALL
 from .coordinator import DutchBusConfigEntry, StopCoordinator
 from .sensor import DutchBusEntity
 
@@ -30,7 +31,7 @@ class RefreshButton(DutchBusEntity, ButtonEntity):
         return True  # also usable to retry a failed or paused stop
 
     async def async_press(self) -> None:
-        await self.coordinator.async_manual_refresh()
+        await self.coordinator.async_manual_refresh(TRIG_BUTTON)
 
 
 class RefreshAllButton(ButtonEntity):
@@ -47,5 +48,5 @@ class RefreshAllButton(ButtonEntity):
 
     async def async_press(self) -> None:
         await asyncio.gather(
-            *(c.async_manual_refresh() for c in self._entry.runtime_data.coordinators.values()), return_exceptions=True
+            *(c.async_manual_refresh(TRIG_BUTTON_ALL) for c in self._entry.runtime_data.coordinators.values()), return_exceptions=True
         )

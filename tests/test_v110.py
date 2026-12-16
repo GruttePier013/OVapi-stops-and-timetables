@@ -213,7 +213,10 @@ async def test_blueprint_creates_a_working_automation(hass, freezer):
 
     from homeassistant.setup import async_setup_component  # noqa: PLC0415
     from homeassistant.util import dt as dt_util  # noqa: PLC0415
-    from pytest_homeassistant_custom_component.common import async_fire_time_changed, async_mock_service  # noqa: PLC0415
+    from pytest_homeassistant_custom_component.common import (  # noqa: PLC0415
+        async_fire_time_changed,
+        async_mock_service,
+    )
 
     src = Path(__file__).parent.parent / "blueprints/automation/ovapi_bus_departures/bus_leaves_soon.yaml"
     dest = Path(hass.config.path("blueprints/automation/ovapi_bus_departures"))

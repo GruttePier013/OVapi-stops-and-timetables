@@ -55,6 +55,22 @@ def test_brand_icon_present_and_square():
     assert width == height
 
 
+# The Marketplace serves these from raw.githubusercontent.com/<repo>/<release tag>/custom_components/<domain>/brand/
+# (home-assistant/brands, netlify/lib/marketplace-icons.ts): fixed names, at most 2 MB each, no other files.
+BRAND_NAMES = {f"{dark}{kind}{hd}.png" for dark in ("", "dark_") for kind in ("icon", "logo") for hd in ("", "@2x")}
+
+
+def test_brand_folder_fits_the_marketplace_icon_service():
+    brand = INTEGRATION / "brand"
+    files = {f.name for f in brand.iterdir()}
+    assert "icon.png" in files and files <= BRAND_NAMES, files - BRAND_NAMES
+    for name in files:
+        data = (brand / name).read_bytes()
+        assert data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) < 2 * 1024 * 1024, name
+    sizes = {name: struct.unpack(">II", (brand / name).read_bytes()[16:24]) for name in ("icon.png", "icon@2x.png")}
+    assert sizes == {"icon.png": (256, 256), "icon@2x.png": (512, 512)}
+
+
 def test_hacs_json():
     hacs = _load(ROOT / "hacs.json")
     assert hacs.get("name")

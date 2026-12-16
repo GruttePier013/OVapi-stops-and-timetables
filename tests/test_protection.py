@@ -170,7 +170,7 @@ async def _advance(hass, freezer, minutes: float):
 
 async def test_zone_defaults(hass, aioclient_mock, monkeypatch):
     await _zone_setup(hass, aioclient_mock, monkeypatch, approach_only=True)
-    assert hass.states.get(eid(hass, "select", "zone_refresh")).state == "every_5_min"
+    assert hass.states.get(eid(hass, "select", "zone_refresh")).state == "every_2_min"
     assert hass.states.get(eid(hass, "select", "zone_stop_after")).state == "30_min"
     assert hass.states.get(eid(hass, "number", "proximity_radius")).state == "500"
     assert hass.states.get(eid(hass, "switch", "approach_only")).state == "on"
@@ -397,7 +397,7 @@ async def test_diagnostics_config_and_device(hass, aioclient_mock):
     assert diag["stops"][CODE]["raw_response"][CODE]["Passes"]
     device = find_device(hass, CODE)
     one = await async_get_device_diagnostics(hass, e, device)
-    assert one["settings"]["zone_interval_min"] == 5 and one["raw_response"][CODE]["Passes"]
+    assert one["settings"]["zone_interval_min"] == 2 and one["raw_response"][CODE]["Passes"]
     try:
         other = dr.DeviceEntry(identifiers={(DOMAIN, "nope")}, config_entry_id=e.entry_id)
     except TypeError:  # before Home Assistant 2026.10 a device had no single config_entry_id
@@ -430,3 +430,58 @@ async def test_unrelated_config_entry_does_not_break_target_parsing(hass, aiocli
     MockConfigEntry(domain="other").add_to_hass(hass)
     await _fresh_setup(hass, aioclient_mock)
     await hass.services.async_call(DOMAIN, "refresh", {"area_id": "nowhere"}, blocking=True)
+
+
+async def test_approach_far_away_does_not_refresh(hass, aioclient_mock, monkeypatch, freezer):
+    """Someone kilometers away who gets closer must not cause refreshes for a person standing in the zone."""
+    _, c = await _zone_setup(hass, aioclient_mock, monkeypatch, approach_only=True)
+    _person(hass, True, lat=52.0830)  # Alice: about 320 m, inside the zone
+    await hass.async_block_till_done()
+    assert aioclient_mock.call_count == 2  # entry refresh
+    for lat in (52.40, 52.35, 52.30, 52.25, 52.20):  # Bob drives towards the stop from about 35 km away
+        hass.states.async_set("person.bob", "not_home", {"latitude": lat, "longitude": 4.2501, "gps_accuracy": 10})
+        await hass.async_block_till_done()
+        await _advance(hass, freezer, 5)
+    assert aioclient_mock.call_count == 2  # Alice stands still, Bob is outside the zone: no refresh
+    assert not c.approaching and not c.approach_pending
+
+
+async def test_approach_ignores_gps_jitter(hass, aioclient_mock, monkeypatch, freezer):
+    """A phone lying still whose fixes jump around within their accuracy is not approaching."""
+    await _zone_setup(hass, aioclient_mock, monkeypatch, approach_only=True)
+
+    def fix(lat, accuracy):
+        hass.states.async_set(
+            "person.alice", "not_home", {"latitude": lat, "longitude": 4.2501, "gps_accuracy": accuracy}
+        )
+
+    fix(52.0830, 40)  # about 320 m
+    await hass.async_block_till_done()
+    assert aioclient_mock.call_count == 2  # entry refresh
+    for lat in (52.0834, 52.0830, 52.0834, 52.0830):  # jumps of about 45 m with 40 m accuracy
+        fix(lat, 40)
+        await hass.async_block_till_done()
+        await _advance(hass, freezer, 5)
+    assert aioclient_mock.call_count == 2
+    fix(52.0815, 40)  # really walking towards the stop: about 170 m closer
+    await hass.async_block_till_done()
+    await _advance(hass, freezer, 5)
+    assert aioclient_mock.call_count == 3
+
+
+async def test_approach_not_from_rough_fix_or_zone_position(hass, aioclient_mock, monkeypatch, freezer):
+    await _zone_setup(hass, aioclient_mock, monkeypatch, approach_only=True)
+    hass.states.async_set("person.alice", "not_home", {"latitude": 52.0840, "longitude": 4.2501, "gps_accuracy": 10})
+    await hass.async_block_till_done()
+    assert aioclient_mock.call_count == 2
+    # a cell-tower fix that happens to be closer: too rough to count
+    hass.states.async_set("person.alice", "not_home", {"latitude": 52.0810, "longitude": 4.2501, "gps_accuracy": 800})
+    await hass.async_block_till_done()
+    await _advance(hass, freezer, 5)
+    assert aioclient_mock.call_count == 2
+    # presence by router only: the zone position (closer than the last GPS fix) says nothing about moving
+    hass.states.async_set("zone.home", "0", {"latitude": 52.0805, "longitude": 4.2501, "radius": 100})
+    hass.states.async_set("person.alice", "home", {})
+    await hass.async_block_till_done()
+    await _advance(hass, freezer, 5)
+    assert aioclient_mock.call_count == 2

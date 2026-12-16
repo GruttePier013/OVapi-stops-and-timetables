@@ -130,9 +130,9 @@ async def test_zone_selects_default_and_change(hass, aioclient_mock):
     e = entry([{"tpc_codes": ["99900421"], "name": "K"}])
     await setup(hass, e)
     sel = eid(hass, "zone_refresh", "select")
-    assert hass.states.get(sel).state == "every_5_min"
+    assert hass.states.get(sel).state == "every_2_min"
     coord = e.runtime_data.coordinators["99900421"]
-    assert coord.zone_interval_min == 5 and coord.zone_stop_after_min == 30
+    assert coord.zone_interval_min == 2 and coord.zone_stop_after_min == 30
     await hass.services.async_call("select", "select_option", {"entity_id": sel, "option": "every_10_min"}, blocking=True)
     assert coord.zone_interval_min == 10
     await hass.services.async_call("select", "select_option", {"entity_id": sel, "option": "on_entry"}, blocking=True)

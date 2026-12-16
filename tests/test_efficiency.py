@@ -43,6 +43,7 @@ async def test_refresh_once_when_last_bus_is_gone_during_the_day(hass, aioclient
     monkeypatch.setattr(coordinator_module, "DAY_END_HOUR", 24)
     await _setup(hass, aioclient_mock)
     c = _coord(hass)
+    c.schedule = "hourly"  # a stop that refreshes on its own anyway
     c._refresh_when_empty(dt_util.utcnow())
     assert c._had_departures is True
     n = aioclient_mock.call_count
@@ -131,3 +132,18 @@ async def test_minute_updates_can_be_switched_off(hass, aioclient_mock, freezer)
     c._handle_tick(dt_util.utcnow())
     await hass.async_block_till_done()
     assert hass.states.get(entity_id).state == "No departures"
+
+
+async def test_no_refresh_when_empty_with_schedule_never_and_nobody_near(hass, aioclient_mock, freezer, monkeypatch):
+    """Schedule 'never' and no visit: the last bus leaving must not make the stop poll OVapi."""
+    monkeypatch.setattr(coordinator_module, "DAY_START_HOUR", 0)
+    monkeypatch.setattr(coordinator_module, "DAY_END_HOUR", 24)
+    await _setup(hass, aioclient_mock)
+    c = _coord(hass)
+    assert c.schedule == "never"
+    c._refresh_when_empty(dt_util.utcnow())
+    n = aioclient_mock.call_count
+    freezer.tick(timedelta(hours=3))
+    c._refresh_when_empty(dt_util.utcnow())
+    await hass.async_block_till_done()
+    assert aioclient_mock.call_count == n

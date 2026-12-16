@@ -296,7 +296,7 @@ async def test_proximity_names_zone_timer_and_refresh(hass, aioclient_mock, free
     assert aioclient_mock.call_count == calls  # niemand meer in de zone: geen verversing
 
 
-async def test_zone_timer_default_is_every_five_minutes(hass, aioclient_mock, monkeypatch):
+async def test_zone_timer_default_is_every_two_minutes(hass, aioclient_mock, monkeypatch):
     from datetime import timedelta as td  # noqa: PLC0415
 
     from custom_components.ovapi_bus_departures import coordinator as coord_mod  # noqa: PLC0415
@@ -312,7 +312,7 @@ async def test_zone_timer_default_is_every_five_minutes(hass, aioclient_mock, mo
     await setup(hass, entry([{"tpc_codes": ["99900421"], "name": "K"}]))
     hass.states.async_set("person.jan", "not_home", {"latitude": 52.0801, "longitude": 4.2501})
     await hass.async_block_till_done()
-    assert seen == [td(minutes=5)]  # één timer, standaard elke 5 minuten
+    assert seen == [td(minutes=2)]  # one timer, every 2 minutes by default (walking to the stop)
 
 
 async def test_old_binary_sensor_is_removed_from_registry(hass, aioclient_mock):

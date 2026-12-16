@@ -235,7 +235,7 @@ does not say) and `journey_id` (OVapi's id of the journey, the same at every sto
 | **Refresh when in zone** | switch |
 | **Refresh only when approaching** | switch |
 | **Zone radius** | 500 m |
-| **Refresh frequency in zone** | 5 min (On entry (once), 2, 5, 10, 15 min) |
+| **Refresh frequency in zone** | 2 min (On entry (once), 2, 5, 10, 15 min) |
 | **Stop refreshing in zone after** | 30 min (10, 30, 60, 120 min, Unlimited) |
 
 ### Diagnostics
@@ -258,11 +258,56 @@ target:
 ```
 
 - A stop ignores a second manual refresh within 10 seconds.
-- **Zone visit:** one refresh on entry, then the chosen interval until the stop time. Persons sharing a visit count once.
+- **Zone visit:** one refresh on entry, then the chosen interval until the stop time. Persons in the zone
+  share a visit, but **another person who arrives** refreshes too and restarts the visit window. The same
+  person coming back within the cool-down does not.
+- **Only when approaching:** only persons inside the *approach zone* count: the zone radius, but at least
+  300 m (an invisible circle; no Home Assistant zone is created). The distance must shrink by at least 25 m and
+  by more than the GPS accuracy of both fixes. Fixes less accurate than 100 m and zone positions never count.
+  Someone kilometers away who travels towards the stop never makes it refresh.
+- **Just before you go** (`TDEP`): once per visit (every arriving person gets one), the stop refreshes at
+  *next departure − walking time − 2 minutes*. Walking time is the distance of the nearest person in the zone at
+  5 km/h, and it follows them as they move. A bus you can no longer catch is skipped. Works for zone-only
+  presence too. Not with *On entry (once)*, and not after the visit window. *Updated* shows `departure_refresh_at`.
+- **Zone edge:** someone inside only leaves beyond the radius plus 50 m (or plus their GPS accuracy), so a
+  phone at the edge does not flap in and out. A fix whose accuracy is worse than the radius (and 100 m) does
+  not start a visit, and neither does a GPS glitch (a jump of more than 1 km, faster than 250 km/h, until a
+  next fix confirms it).
 - Under *Configure → Settings* you choose which persons or devices (`person` or `device_tracker`) count;
-  empty means all persons.
+  empty means all persons (`person` entities, not device trackers). To let nobody refresh a stop, turn off
+  its switch *Refresh when in zone*.
 - A person without GPS counts at the position of the zone they are in (`home` or a named zone);
   `unavailable` and `unknown` never count as nearby.
+- **Presence by zone only** (router, Bluetooth, or the app's zone-only location): someone counts as near when
+  the centre of their zone lies within the stop's radius, and `not_home` without coordinates means gone. Such a
+  position does not move, so *approaching* cannot be measured: with *Refresh only when approaching* on,
+  these persons get the refresh on arrival only. Presence that flaps (Wi-Fi asleep) refreshes once, not per
+  flap. *Distance to person* shows `position: zone` or `gps`. Tip: a small zone of your own around the stop
+  (or on the way to it) gives zone-only users a clear arrival.
+
+### Why did a stop refresh?
+
+The diagnostic sensor **Updated** has two attributes: `trigger` (why the last data was fetched; kept in the
+history, so you can look back per refresh) and `recent_triggers`, the last 10 attempts, newest first, for
+example `14:05:12 ZENT ok` or `14:00:00 SCHD gap`. The diagnostics download holds the last 20, and debug
+logging writes every one.
+
+| Code | Trigger |
+|---|---|
+| `STRT` | first refresh after (re)loading the integration |
+| `SCHD` | refresh schedule |
+| `ZENT` | the first followed person entered the zone radius (start of a visit) |
+| `ZNEW` | another followed person arrived during a visit; the visit window restarts |
+| `ZINT` | interval refresh during a visit (*Refresh only when approaching* off) |
+| `ZAPR` | interval refresh during a visit because someone got closer (*Refresh only when approaching* on) |
+| `TDEP` | once per visit, just before you would have to walk to the next departure you can still catch |
+| `EMPT` | the last departure left (daytime; only with a schedule other than *Never*, or during a visit) |
+| `BTN` / `BALL` | *Refresh* button of the stop / *Refresh all stops* |
+| `ACT` | action `ovapi_bus_departures.refresh` |
+
+Result: `ok`, `part` (some TPC codes failed), `fail`; or skipped: `gap` (too soon after the previous one),
+`busy` (a refresh was running), `paus` (stop paused), `boff` (waiting after errors), `blk` (OVapi paused),
+`rate` (OVapi rate limit). The triggers are kept across restarts.
 
 ## Action: get_departures
 

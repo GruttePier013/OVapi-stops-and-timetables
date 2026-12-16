@@ -18,8 +18,9 @@ DEFAULTS: dict[str, str] = {
         "this is off by default. Followed persons are set under Configure."
     ),
     "explain_approach_only": (
-        "On: refreshes in the zone (after the first one on entry) only happen when someone got at least "
-        "{meters} m closer since the previous refresh."
+        "On: refreshes in the zone (after the first one on entry) only happen when someone inside the approach "
+        "zone (the radius, at least 300 m) got at least {meters} m closer since the previous refresh (more if their GPS fix is less accurate). "
+        "Movement outside the zone never counts."
     ),
 }
 

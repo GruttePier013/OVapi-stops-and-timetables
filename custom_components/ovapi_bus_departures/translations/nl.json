@@ -16,7 +16,7 @@
           "default_schedule": "Hoe vaak een halte zichzelf ververst, los van de zone. 'Nooit' = alleen de knop, de zone of je eigen automatisering.",
           "default_radius": "Straal rond de halte (meters) waarbinnen een persoon als 'in de zone' telt.",
           "default_refresh_on_approach": "Ververs zodra een gevolgd persoon de zone binnenkomt. Staat een halte in de thuiszone van Home Assistant, dan staat dit voor die halte uit.",
-          "default_approach_only": "Na de eerste vernieuwing bij binnenkomst alleen verversen als iemand minstens 25 m dichterbij is gekomen.",
+          "default_approach_only": "Na de eerste vernieuwing bij binnenkomst alleen verversen als iemand binnen de zone minstens 25 m dichterbij is gekomen (meer bij een onnauwkeurige GPS-positie).",
           "default_zone_interval": "Hoe vaak er ververst wordt zolang iemand in de zone is. 'Bij binnenkomst' = één keer per bezoek.",
           "default_zone_stop_after": "Na hoeveel minuten een bezoek niet meer ververst, ook als je in de zone blijft."
         }
@@ -344,7 +344,7 @@
               "default_schedule": "Hoe vaak een halte zichzelf ververst, los van de zone. 'Nooit' = alleen de knop, de zone of je eigen automatisering.",
               "default_radius": "Straal rond de halte (meters) waarbinnen een persoon als 'in de zone' telt.",
               "default_refresh_on_approach": "Ververs zodra een gevolgd persoon de zone binnenkomt. Staat een halte in de thuiszone van Home Assistant, dan staat dit voor die halte uit.",
-              "default_approach_only": "Na de eerste vernieuwing bij binnenkomst alleen verversen als iemand minstens 25 m dichterbij is gekomen.",
+              "default_approach_only": "Na de eerste vernieuwing bij binnenkomst alleen verversen als iemand binnen de zone minstens 25 m dichterbij is gekomen (meer bij een onnauwkeurige GPS-positie).",
               "default_zone_interval": "Hoe vaak er ververst wordt zolang iemand in de zone is. 'Bij binnenkomst' = één keer per bezoek.",
               "default_zone_stop_after": "Na hoeveel minuten een bezoek niet meer ververst, ook als je in de zone blijft.",
               "apply_existing": "Zet deze standaardwaarden ook op de haltes die al bestaan (standaard uit)."
@@ -630,7 +630,7 @@
       "message": "Aan: zodra een gevolgd persoon binnen de zone-radius van deze halte komt, worden de vertrektijden direct vernieuwd (daarna volgens de vernieuwingsfrequentie in zone). Staat de halte in de thuiszone van Home Assistant, dan staat dit standaard uit. Gevolgde personen stel je in via Configureren."
     },
     "explain_approach_only": {
-      "message": "Aan: de vernieuwingen in de zone (na de eerste bij binnenkomst) gebeuren alleen als iemand minstens {meters} m dichterbij is gekomen sinds de vorige vernieuwing."
+      "message": "Aan: de vernieuwingen in de zone (na de eerste bij binnenkomst) gebeuren alleen als iemand binnen de naderzone (de radius, minstens 300 m) minstens {meters} m dichterbij is gekomen sinds de vorige vernieuwing (meer als de GPS-positie onnauwkeuriger is). Bewegen buiten de zone telt nooit mee."
     },
     "no_stop_selected": {
       "message": "Kies minimaal een halte (apparaat of entiteit) als doel of een zone."

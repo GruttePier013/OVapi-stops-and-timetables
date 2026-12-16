@@ -88,7 +88,7 @@ ID_SUFFIX = {
     "departure_events": "departure_events",
 }
 ENTITY_ID_PREFIX = "ovapi"
-USER_AGENT = "HomeAssistant-ovapi_bus_departures/1.1.3 (custom integration; OVapi KV78Turbo client)"
+USER_AGENT = "HomeAssistant-ovapi_bus_departures/1.1.4 (custom integration; OVapi KV78Turbo client)"
 STATIC_URL = "/ovapi_bus_departures_static"  # public path for the map logo (entity_picture)
 PDOK_URL = "https://api.pdok.nl/bzk/locatieserver/search/v3_1/free"
 PDOK_SUGGEST_URL = "https://api.pdok.nl/bzk/locatieserver/search/v3_1/suggest"  # also returns spelling corrections
@@ -136,3 +136,35 @@ RATE_LIMIT_MAX_WAIT = 1800  # cap on Retry-After, so a malformed header cannot s
 # Approach detection
 APPROACH_MIN_DELTA_M = 25  # the distance must shrink by this much to count as approaching
 APPROACH_HOLD_MIN = 5  # minutes a person keeps counting as approaching after the last decrease
+APPROACH_MAX_ACCURACY_M = 100  # GPS fixes less accurate than this are not used to detect approaching
+# Invisible approach zone around a stop: approaching is measured inside max(radius, this). A small radius
+# (say 100 m) leaves no room to see someone get closer, so the approach zone is at least this big.
+APPROACH_ZONE_MIN_M = 300
+# A GPS fix that jumps further than JUMP_MIN_M from the previous one, faster than JUMP_MAX_SPEED_MS (~250 km/h,
+# faster than any train in the Netherlands), is a glitch until a next, newer fix confirms it (within JUMP_CONFIRM_M)
+JUMP_MIN_M = 1000
+JUMP_MAX_SPEED_MS = 70
+JUMP_CONFIRM_M = 250
+ZONE_LEAVE_MARGIN_M = 50
+# Departure-aware refresh: once per visit, at (next departure - walking time - lead), so delays and cancellations
+# show up when you decide to go. Walking time = distance of the nearest person in the zone / WALK_SPEED_MS.
+WALK_SPEED_MS = 1.4  # about 5 km/h
+DEPARTURE_REFRESH_LEAD_S = 120  # hysteresis: someone in the zone only leaves it beyond radius + this (or + GPS accuracy)
+
+# Refresh triggers: short reason codes, kept per stop (attribute 'recent_triggers' of 'Updated', diagnostics, debug log)
+TRIGGER_HISTORY = 20
+TRIG_STARTUP = "STRT"  # first refresh after (re)loading the integration
+TRIG_SCHEDULE = "SCHD"  # refresh schedule (select 'Refresh schedule')
+TRIG_ZONE_ENTER = "ZENT"  # first followed person entered the zone radius (start of a visit)
+TRIG_ZONE_ARRIVAL = "ZNEW"  # another followed person arrived during a visit (or its cool-down): the window restarts
+TRIG_ZONE_INTERVAL = "ZINT"  # interval refresh during a visit ('approach only' off)
+TRIG_ZONE_APPROACH = "ZAPR"  # interval refresh during a visit because someone got closer ('approach only' on)
+TRIG_DEPARTURE = "TDEP"  # once per visit: just before you would have to walk to the next departure
+TRIG_EMPTY = "EMPT"  # the last departure left (daytime, only with a schedule or during a visit)
+TRIG_BUTTON = "BTN"  # Refresh button of the stop
+TRIG_BUTTON_ALL = "BALL"  # Refresh all stops button
+TRIG_ACTION = "ACT"  # action ovapi_bus_departures.refresh (automation, script)
+TRIG_AUTO = "AUTO"  # automatic refresh without a more specific reason
+TRIG_MANUAL = "MAN"  # manual refresh without a more specific reason
+# Results: ok, part (some TPC codes failed), fail; skipped: paus (stop paused), boff (backing off after errors),
+# blk (OVapi paused after errors), rate (OVapi rate limit), gap (too soon after the previous refresh), busy

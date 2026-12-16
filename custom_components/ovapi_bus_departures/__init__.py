@@ -29,10 +29,11 @@ from .const import (
     NDOV_OUTDATED_DAYS,
     PLATFORMS,
     STATIC_URL,
+    TRIG_STARTUP,
 )
 from .coordinator import DutchBusConfigEntry, DutchBusData, StopCoordinator, dead_issue_id, issue_id
 from .defaults import get_protection
-from .health import get_health
+from .health import get_health, get_trigger_log
 from .proximity import ProximityTracker
 from .services import async_register_services
 from .stops import get_stops, stop_key
@@ -113,9 +114,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: DutchBusConfigEntry) -> 
 
     health = get_health(hass)
     await health.async_load()
+    trigger_log = get_trigger_log(hass)
+    await trigger_log.async_load()
     coordinators: dict[str, StopCoordinator] = {}
     for stop in stops:
-        coordinator = StopCoordinator(hass, entry, api, stop, texts, health)
+        coordinator = StopCoordinator(hass, entry, api, stop, texts, health, trigger_log)
         coordinators[coordinator.key] = coordinator
 
     # First refresh in the background (at most STARTUP_PARALLEL stops at a time, combined into few OVapi requests):
@@ -138,6 +141,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: DutchBusConfigEntry) -> 
             for key in ids:
                 ir.async_delete_issue(hass, DOMAIN, dead_issue_id(key))
                 health.set_empty_since(key, None)
+                trigger_log.remove(key)
 
     registry = er.async_get(hass)
     for old in er.async_entries_for_config_entry(registry, entry.entry_id):
@@ -170,7 +174,7 @@ async def _async_first_refresh(coordinators: dict[str, StopCoordinator]) -> None
 
     async def one(coordinator: StopCoordinator) -> None:
         async with limit:
-            await coordinator.async_auto_refresh()
+            await coordinator.async_auto_refresh(TRIG_STARTUP)
 
     await asyncio.gather(*(one(c) for c in coordinators.values()))
 
