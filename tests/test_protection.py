@@ -335,7 +335,7 @@ async def test_first_install_defaults_screen_is_saved(hass, aioclient_mock):
     assert r["type"] is FlowResultType.FORM and r["step_id"] == "user"
     keys = {str(k) for k in r["data_schema"].schema}
     assert keys == {
-        "default_schedule", "default_radius", "default_refresh_on_approach",
+        "default_schedule", "default_refresh_when_empty", "default_radius", "default_refresh_on_approach",
         "default_approach_only", "default_zone_interval", "default_zone_stop_after",
     }
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {"default_zone_interval": "every_10_min"})

@@ -9,7 +9,7 @@ of uitvalt. Reken op 10 tot 15 minuten.
 > **Onofficiële integratie.** De integratie gebruikt de gratis communitydienst OVapi. OVapi biedt die zonder
 > enige garantie aan, vraagt elke gebruiker de belasting laag te houden en zegt dat de GOVI-licentie op de
 > gegevens van toepassing is en dat je ze niet langer dan 30 minuten mag bewaren. Gebruik hem alleen voor
-> jezelf, niet commercieel, en op eigen risico. Lees de [disclaimer](#15-disclaimer-en-gebruik-van-de-ovapi-gegevens)
+> jezelf, niet commercieel, en op eigen risico. Lees de [disclaimer](#17-disclaimer-en-gebruik-van-de-ovapi-gegevens)
 > voordat je installeert.
 
 > [!TIP]
@@ -33,7 +33,10 @@ of uitvalt. Reken op 10 tot 15 minuten.
 - 🚌 **Per halte:** vertrektijden met vertraging en lijn, de volgende vertrektijd, lijnen, eventueel een sensor per lijn, en een indicator *Live vertrek*.
 - ♿ **Per vertrek:** soort vervoer, rolstoeltoegankelijkheid en het rit-id van OVapi, als de vervoerder die meestuurt.
 - 📍 **Op tijd verversen in plaats van continu pollen:** standaard wordt niets opgehaald; ververs met de knop, een schema, of automatisch als een persoon of apparaat in de zone van de halte komt.
-- 🔔 **Gebeurtenissen** bij uitgevallen, vertraagde en live bussen.
+- 🪧 **Vertrekbordkaart** voor je dashboard, met aftellen, vertraging, live voertuigen en vervallen ritten (stap 10).
+- 🧭 **Profielen:** één keuze per halte (*Halte bij huis*, *Woon-werk*, *Vertrekbord*, *Af en toe*) zet de vernieuwingsinstellingen.
+- 🔔 **Gebeurtenissen** bij uitgevallen, vertraagde en live bussen, met de reden van de vervoerder.
+- 🗣️ **Assist:** "Wanneer gaat de bus?" (stap 11).
 - 🛡️ **Zuinig voor OVapi:** haltes delen zo veel mogelijk één verzoek, automatische aanroepen worden gespreid, met back-off per halte, een globale pauze bij herhaalde fouten en volledig respect voor HTTP 429.
 - 🩺 **Reparaties en diagnostiek** (locaties afgeschermd).
 
@@ -48,12 +51,14 @@ of uitvalt. Reken op 10 tot 15 minuten.
 7. [Verversen](#7-verversen)
 8. [Actie get_departures](#8-actie-get_departures)
 9. [Vertrekgebeurtenissen](#9-vertrekgebeurtenissen)
-10. [Voorbeelden: dashboard en blueprint](#10-voorbeelden-dashboard-en-blueprint)
-11. [Foutbeveiliging en meldingen](#11-foutbeveiliging-en-meldingen)
-12. [Geschiedenis (recorder)](#12-geschiedenis-recorder)
-13. [Problemen oplossen](#13-problemen-oplossen)
-14. [Privacy en beveiliging](#14-privacy-en-beveiliging)
-15. [Disclaimer en gebruik van de OVapi-gegevens](#15-disclaimer-en-gebruik-van-de-ovapi-gegevens)
+10. [Vertrekbordkaart](#10-vertrekbordkaart)
+11. [Assist](#11-assist)
+12. [Voorbeelden: dashboard en blueprint](#12-voorbeelden-dashboard-en-blueprint)
+13. [Foutbeveiliging en meldingen](#13-foutbeveiliging-en-meldingen)
+14. [Geschiedenis (recorder)](#14-geschiedenis-recorder)
+15. [Problemen oplossen](#15-problemen-oplossen)
+16. [Privacy en beveiliging](#16-privacy-en-beveiliging)
+17. [Disclaimer en gebruik van de OVapi-gegevens](#17-disclaimer-en-gebruik-van-de-ovapi-gegevens)
 
 ---
 
@@ -105,7 +110,21 @@ in `config/custom_components/ovapi_bus_departures/` en herstart Home Assistant. 
 3. Vink de haltes aan. De eerste keer wordt het haltebestand van
    [NDOV Loket](https://data.ndovloket.nl/haltes/) gedownload (ongeveer 13 MB). Je ziet maximaal
    25 rijrichtingen; maak de straal kleiner om de rest te zien.
-4. Per halte: een naam, de lijnen die je wilt (leeg = alle) en eventueel alleen bepaalde bestemmingen.
+4. Per halte: een naam, de lijnen die je wilt (leeg = alle), eventueel alleen bepaalde bestemmingen, een
+   **profiel** en een **ruimte**:
+
+   | Profiel | Zet |
+   |---|---|
+   | *Algemene standaardwaarden* | de standaardwaarden van *Configureren → Instellingen* |
+   | *Halte bij huis* | geen schema; verversen als je ernaartoe loopt |
+   | *Woon-werk, ochtend* | elke 30 min 06–09 + als je ernaartoe loopt |
+   | *Woon-werk, avond* | elke 30 min 16–19 + als je ernaartoe loopt |
+   | *Vertrekbord* | elk uur en als het bord leeg raakt (06–22), voor een wandpaneel |
+   | *Af en toe* | alleen de knop *Vernieuwen* of je eigen automatisering |
+
+   Elke instelling blijft daarna aan te passen op het apparaat van de halte. Met *Halte bewerken* zet je
+   opnieuw een profiel (*Huidige instellingen houden* verandert niets) of verplaats je het apparaat naar een
+   andere ruimte.
 
 Later aanpassen gaat via **Configureren**: *Haltes zoeken*, *Halte toevoegen via TPC-code*,
 *Halte bewerken*, *Haltes verwijderen*, *Instellingen*.
@@ -136,9 +155,10 @@ Het **Kaart**-paneel in de zijbalk toont alleen personen, zones en trackers; geb
 
 | Entiteit | Inhoud |
 |---|---|
-| **Vertrektijden** | `14:05 (Line 74)`, `No departures` of `Refresh data`; het attribuut `departures` bevat alle komende bussen |
+| **Vertrektijden** | `14:05 (Line 74)`, `No departures` of `Refresh data`; het attribuut `departures` bevat alle komende bussen, `cancelled` de vervallen ritten (met `reason` en `advice`), `stale` is waar zolang de gegevens verouderd zijn |
 | **Volgende vertrek** | tijdstip van de volgende bus, in hele minuten; het icoon volgt de soort vervoer (bus, tram, metro, veerboot). Attributen: `summary` (`26 → IJburg (+3 min)`), lijn, bestemming, vertraging, `live` |
-| **Lijnen** / **Lijn 34**, … | lijnen in de gegevens; eventueel een sensor per lijn |
+| **Vertrek van huis** | wanneer je van huis moet om lopend het eerste haalbare vertrek te halen (zie *Looptijd vanaf huis*); attributen `summary`, `departure`, `minutes_until_leave` |
+| **Lijnen** / **Lijn 34**, … | lijnen in de gegevens; eventueel een sensor per lijn (sinds 1.2.0 standaard uit) |
 | **Live vertrek** | aan zolang er echt een bus rijdt (`DRIVING` / `ARRIVED`) |
 | **Vertrekgebeurtenissen** | gebeurtenis-entiteit: `cancelled`, `delayed`, `live` (stap 9) |
 | **Halte op kaart** | kaartmarker (stap 5) |
@@ -150,11 +170,16 @@ Het **Kaart**-paneel in de zijbalk toont alleen personen, zones en trackers; geb
 | Entiteit | Standaard |
 |---|---|
 | **Vernieuwingsfrequentie** | *Nooit* · Dagelijks (06:00) · Ieder uur · Elke 30 min (06–09 uur) · Elke 30 min (16–19 uur) · Elke 5 min · Elke 5 min (06–09 en 16–19 uur) |
+| **Verversen als vertrektijden leeg zijn** | schakelaar, *uit* voor nieuwe haltes: aan = één keer verversen (06–22 uur) als het laatste vertrek weg is, ook als niemand in de buurt is; uit = de vernieuwingsfrequentie is de grens (tijdens een zonebezoek ververst een lege halte altijd één keer) |
 | **Vernieuwen als in zone** | schakelaar |
 | **Alleen vernieuwen bij naderen** | schakelaar |
 | **Zone radius** | 500 m |
 | **Vernieuwingsfrequentie in zone** | 2 min (Bij binnenkomst (1x), 2, 5, 10, 15 min) |
 | **Vernieuwen in zone stoppen na** | 30 min (10, 30, 60, 120 min, Onbeperkt) |
+| **Looptijd vanaf huis** | minuten van de Home Assistant-locatie naar de halte bij 5 km/u (0 voor haltes verder dan 2,5 km); 0 = geen tijd voor *Vertrek van huis* |
+
+De entiteit **Vernieuwingsfrequentie** toont `requests_per_day` en een uitleg; schema's van 100 verzoeken per
+dag of meer krijgen een waarschuwing (OVapi is een gratis dienst).
 
 **Diagnose:** gepauzeerd, afstand tot persoon, opgehaalde vertrektijden, bijgewerkt. Standaard
 uitgeschakeld: opeenvolgende fouten, afstand tot huis, OVapi timing-pointcode, NDOV haltecode (quay).
@@ -167,6 +192,10 @@ en `journey_id` (het rit-id van OVapi, gelijk bij elke halte waar de rit stopt).
 Het apparaat **OVapi** heeft de knop **Alle haltes vernieuwen**. Met *Alleen live vertrekken tellen
 als volgende vertrek* (*Configureren → Instellingen*) negeer je bussen die alleen in de dienstregeling staan.
 
+**Werkdag-sensor** (*Configureren → Instellingen*, optioneel): met een binaire sensor van de
+[Workday](https://www.home-assistant.io/integrations/workday/)-integratie slaan de spitsschema's (elke 30 min
+06–09 of 16–19, elke 5 min in de spits) weekenden en feestdagen over. Andere schema's draaien elke dag.
+
 ## 7. Verversen
 
 **Handmatig of in een automatisering:**
@@ -175,9 +204,14 @@ als volgende vertrek* (*Configureren → Instellingen*) negeer je bussen die all
 action: ovapi_bus_departures.refresh
 target:
   entity_id: all      # of bepaalde haltes, apparaten of gebieden
+response_variable: resultaat   # optioneel: wat er per halte gebeurde
 ```
 
+Met een `response_variable` antwoordt de actie per halte met `stop`, `stop_key`, `result` (`ok`, `part`,
+`fail`, of overgeslagen: `rate`, `gap`, `busy`), `fetched` en `error`.
+
 - Een tweede handmatige verversing binnen 10 seconden wordt genegeerd.
+- Geplande verversingen van één installatie starten op een vaste verschuiving van hoogstens 90 seconden na de klokketijd.
 - **Zonebezoek:** één verversing bij binnenkomst, daarna de gekozen frequentie tot de stoptijd.
   Personen in de zone delen één bezoek, maar **een andere persoon die aankomt** ververst ook en laat het
   bezoekvenster opnieuw beginnen. Dezelfde persoon die binnen de wachttijd terugkomt niet.
@@ -205,20 +239,22 @@ laatste gegevens zijn opgehaald; staat in de geschiedenis, dus per verversing te
 
 | Code | Aanleiding |
 |---|---|
-| `STRT` | eerste verversing na het (her)laden van de integratie |
+| `STRT` | Home Assistant gestart: haltes met een schema of *Verversen als vertrektijden leeg zijn*, met iemand in de buurt, of net toegevoegd |
 | `SCHD` | vernieuwingsfrequentie (schema) |
 | `ZENT` | de eerste gevolgde persoon kwam binnen de zone-radius (begin van een bezoek) |
 | `ZNEW` | nog een gevolgde persoon kwam aan tijdens een bezoek; het bezoekvenster begint opnieuw |
 | `ZINT` | verversing volgens de frequentie in zone (*Alleen vernieuwen bij naderen* uit) |
 | `ZAPR` | verversing in zone omdat iemand dichterbij kwam (*Alleen vernieuwen bij naderen* aan) |
 | `TDEP` | één keer per bezoek, vlak voordat je naar het eerstvolgende haalbare vertrek moet lopen |
-| `EMPT` | het laatste vertrek is weg (overdag; alleen met een schema anders dan *Nooit*, of tijdens een bezoek) |
+| `EMPT` | het laatste vertrek is weg (overdag): met de schakelaar *Verversen als vertrektijden leeg zijn* aan, of tijdens een zonebezoek |
 | `BTN` / `BALL` | knop *Vernieuwen* van de halte / *Alle haltes vernieuwen* |
 | `ACT` | actie `ovapi_bus_departures.refresh` |
+| `ASST` | Assist kreeg de vraag wanneer de bus gaat en de gegevens waren ouder dan 2 minuten |
 
 Resultaat: `ok`, `part` (een deel van de TPC-codes mislukte), `fail`; of overgeslagen: `gap` (te kort na de
 vorige), `busy` (er liep al een verversing), `paus` (halte gepauzeerd), `boff` (wachten na fouten), `blk`
-(OVapi gepauzeerd), `rate` (OVapi-limiet). De triggers blijven bewaard na een herstart.
+(OVapi gepauzeerd), `rate` (OVapi-limiet), `wday` (spitsschema op een vrije dag). De triggers blijven bewaard
+na een herstart.
 - Een persoon zonder GPS telt mee op de positie van de zone waarin hij is (`home` of een benoemde
   zone); `unavailable` en `unknown` tellen nooit als nabij.
 - **Alleen zone-aanwezigheid** (router, Bluetooth, of de app met alleen zone-updates): iemand telt als nabij
@@ -248,7 +284,8 @@ response_variable: bus
 
 Het antwoord bevat `departures` (op tijd gesorteerd) en `stops`. Elk vertrek heeft `stop`, `line`,
 `destination`, `summary`, `time`, `planned`, `expected`, `minutes_until`, `delay_min`, `status`, `live`,
-`transport_type`, `wheelchair_accessible` en `journey_id`.
+`transport_type`, `wheelchair_accessible` en `journey_id`. Elke halte in `stops` heeft ook `cancelled`: de
+vervallen ritten van die halte met `planned`, `line`, `destination`, `reason` en `advice`.
 
 ## 9. Vertrekgebeurtenissen
 
@@ -260,7 +297,8 @@ Het antwoord bevat `departures` (op tijd gesorteerd) en `stops`. Elk vertrek hee
 | `delayed` | de vertraging is met minstens het ingestelde aantal minuten gegroeid (standaard 5) |
 | `live` | de rit heeft nu een rijdende bus |
 
-Attributen: `line`, `destination`, `planned`, `time`, `delay_min`, `minutes_until`, `status`.
+Attributen: `line`, `destination`, `planned`, `time`, `delay_min`, `minutes_until`, `status`, `journey_id`,
+`transport_type`, `reason` en `advice` (de tekst van de vervoerder, als die er een stuurt), `tpc` en `stop`.
 
 Melding bij een uitgevallen bus:
 
@@ -273,10 +311,49 @@ conditions:
 actions:
   - action: notify.mobile_app_telefoon
     data:
-      message: "Lijn {{ trigger.to_state.attributes.line }} van {{ trigger.to_state.attributes.planned }} valt uit"
+      message: >
+        Lijn {{ trigger.to_state.attributes.line }} van {{ trigger.to_state.attributes.planned }} valt uit.
+        {{ trigger.to_state.attributes.reason }}
 ```
 
-## 10. Voorbeelden: dashboard en blueprint
+## 10. Vertrekbordkaart
+
+De integratie brengt een eigen dashboardkaart mee; die wordt vanzelf geladen. *Dashboard bewerken → + Kaart
+toevoegen → OVapi-vertrekbord*, en kies de sensor **Vertrektijden** van de halte. Of in YAML:
+
+```yaml
+type: custom:ovapi-departure-board
+entity: sensor.ovapi_voorbeeldstad_markt_departures
+title: Bushalte             # optioneel, standaard de naam van de halte
+max: 6                      # regels, 1-20
+show_cancelled: true        # vervallen ritten, doorgestreept, met de reden van de vervoerder
+show_accessibility: false   # rolstoel-icoon
+show_refresh: true          # knop Vernieuwen (roept ovapi_bus_departures.refresh aan)
+```
+
+Per vertrek: lijn (met een icoon voor bus, tram, metro of veerboot), bestemming, minuten tot vertrek (telt af in
+de browser, zonder OVapi te vragen), verwachte tijd en vertraging, en een knipperende stip voor een live voertuig
+of een klokje voor een rit die alleen in de dienstregeling staat. Reizigersberichten staan boven de lijst.
+Verouderde gegevens tonen *vernieuw om vertrekken te zien*. De teksten volgen de taal van je Home
+Assistant-profiel (Nederlands of Engels).
+
+## 11. Assist
+
+Vraag je spraakassistent of chatagent **wanneer de bus gaat**: *"Wanneer gaat de bus?"*, *"Hoe laat gaat de
+volgende bus?"*. Het antwoord geeft per halte de lijn, bestemming, tijd, minuten tot vertrek en vertraging, en
+wanneer je van huis moet als de halte een looptijd heeft.
+
+- **Welke haltes:** de halte die je noemt (in je eigen zinnen), de haltes in de ruimte die je noemt of in de
+  ruimte van de spraaksatelliet, anders de haltes dicht bij huis; hoogstens drie. Stel de ruimte van een halte
+  in bij toevoegen of bewerken.
+- **Verse gegevens:** gegevens ouder dan 2 minuten worden eerst ververst (trigger `ASST`).
+- **Agenten:** agenten met een taalmodel gebruiken de intent `OvapiNextDeparture` als hulpmiddel (stel de
+  sensoren van de haltes beschikbaar voor Assist). De eigen agent van Home Assistant begrijpt Nederlandse en
+  Engelse zinnen zonder extra werk. In je eigen
+  [custom sentences](https://www.home-assistant.io/voice_control/custom_sentences/) roep je de intent aan met
+  de slots `name` (deel van de haltenaam) of `area`.
+
+## 12. Voorbeelden: dashboard en blueprint
 
 **Tegelkaart** zonder templates: de tijd tot de volgende bus met lijn, bestemming en vertraging
 (`over 4 minuten · 26 → IJburg (+2 min)`):
@@ -326,7 +403,7 @@ Of kopieer `blueprints/automation/ovapi_bus_departures/bus_leaves_soon.yaml` naa
 `config/blueprints/automation/ovapi_bus_departures/`. Combineer hem met een vernieuwingsfrequentie
 of een zonebezoek: een halte wordt alleen bijgewerkt als hij ververst.
 
-## 11. Foutbeveiliging en meldingen
+## 13. Foutbeveiliging en meldingen
 
 - **Per halte:** na een fout wacht de halte steeds langer (tot 15 minuten). Na 5 fouten achter elkaar
   **pauzeert** de halte (*Vernieuwen* hervat hem).
@@ -342,7 +419,7 @@ of een zonebezoek: een halte wordt alleen bijgewerkt als hij ververst.
 - Een mislukte verversing houdt de laatste gegevens en zet `last_error`.
 
 De drempels en de spreiding stel je in onder *Configureren → Instellingen → Foutbeveiliging*. Houd ze
-bescheiden: OVapi is een gratis dienst (zie de [disclaimer](#15-disclaimer-en-gebruik-van-de-ovapi-gegevens)).
+bescheiden: OVapi is een gratis dienst (zie de [disclaimer](#17-disclaimer-en-gebruik-van-de-ovapi-gegevens)).
 
 Meldingen onder **Reparaties**:
 
@@ -350,11 +427,11 @@ Meldingen onder **Reparaties**:
 |---|---|
 | **Halte … is gepauzeerd** | de halte haalde de foutgrens |
 | **OVapi is tijdelijk gepauzeerd** | te veel fouten of HTTP 429 |
-| **OVapi-certificaat niet geaccepteerd** | het certificaat van OVapi kwam niet door de controle (zie stap 14) |
+| **OVapi-certificaat niet geaccepteerd** | het certificaat van OVapi kwam niet door de controle (zie stap 16) |
 | **Geen vertrektijden bij halte …** | 7 dagen lang geen enkel vertrek (de code bestaat misschien niet meer) |
 | **Haltebestand van NDOV Loket is verouderd** | download het opnieuw via *Haltes zoeken* |
 
-## 12. Geschiedenis (recorder)
+## 14. Geschiedenis (recorder)
 
 De integratie schrijft de vertreklijsten nooit naar de recorder: alle attributen van haar entiteiten blijven
 buiten de geschiedenisdatabase. De **status** van een aantal entiteiten komt daar wel in, zoals bij elke
@@ -362,7 +439,7 @@ entiteit: *Vertrektijden*, *Volgende vertrek*, *Halte op kaart*, de lijnsensoren
 *Vertrekgebeurtenissen*. Home Assistant bewaart die standaard 10 dagen.
 
 Volgens OVapi mogen de gegevens niet langer dan 30 minuten bewaard worden (zie de
-[disclaimer](#15-disclaimer-en-gebruik-van-de-ovapi-gegevens)). Houd de realtime gegevens buiten je
+[disclaimer](#17-disclaimer-en-gebruik-van-de-ovapi-gegevens)). Houd de realtime gegevens buiten je
 geschiedenis door de entiteiten van de integratie uit te sluiten in `configuration.yaml`:
 
 ```yaml
@@ -378,11 +455,11 @@ Daarmee vallen ook de diagnose-sensoren weg. Heb je entiteit-id's hernoemd, zet 
 Dashboards, automatiseringen en de actie `get_departures` blijven werken: die gebruiken de huidige status,
 niet de geschiedenis.
 
-## 13. Problemen oplossen
+## 15. Problemen oplossen
 
 | Probleem | Oplossing |
 |---|---|
-| Er wordt niets ververst | De vernieuwingsfrequentie staat standaard op *Nooit*. Gebruik de knop, een schema, of *Vernieuwen als in zone* met een gekozen persoon. |
+| Er wordt niets ververst | De vernieuwingsfrequentie staat standaard op *Nooit*: zo'n halte wacht ook na een herstart. Gebruik de knop, een schema, een profiel, of *Vernieuwen als in zone* met een gekozen persoon. |
 | Status *Refresh data* | De gegevens zijn verouderd of er rijdt vandaag geen bus meer. Druk op *Vernieuwen*. |
 | Vernieuwen-knop doet niets | Misschien begrenst OVapi even (zie *Reparaties*); dat stopt vanzelf, na hoogstens 30 minuten. |
 | Zoeken vindt haltes, maar geen enkele met live gegevens | OVapi begrenst misschien of is onbereikbaar. Probeer het later opnieuw. |
@@ -401,7 +478,7 @@ logger:
     custom_components.ovapi_bus_departures: debug
 ```
 
-## 14. Privacy en beveiliging
+## 16. Privacy en beveiliging
 
 - **Geen telemetrie.** De integratie praat alleen met drie diensten:
   - **OVapi** (`v0.ovapi.nl`) voor de vertrektijden. OVapi krijgt de TPC-codes van de haltes die je volgt, en
@@ -419,7 +496,7 @@ logger:
 - **Logs of diagnostiek delen?** Kijk ze eerst na.
 - **Beveiligingsprobleem gevonden?** Meld het privé, zie [SECURITY.md](../SECURITY.md).
 
-## 15. Disclaimer en gebruik van de OVapi-gegevens
+## 17. Disclaimer en gebruik van de OVapi-gegevens
 
 **Niet gelieerd.** Dit is een onofficiële integratie, gemaakt door de community. Ze is niet gelieerd aan,
 goedgekeurd door of ondersteund door OVapi, openOV, NDOV Loket, PDOK, NS of een vervoerder waarvan ze
@@ -463,7 +540,7 @@ regels gelden.
   (bijvoorbeeld op een openbaar scherm of in een product), en gebruik ze niet om de stiptheid van vervoerders
   te beoordelen.
 - **Houd je geschiedenis kort:** sluit de entiteiten van de integratie uit van de recorder
-  (zie [Geschiedenis](#12-geschiedenis-recorder)), zodat de realtime gegevens niet langer dan 30 minuten
+  (zie [Geschiedenis](#14-geschiedenis-recorder)), zodat de realtime gegevens niet langer dan 30 minuten
   bewaard worden.
 - **Houd de belasting laag.** De standaardinstellingen (frequentie *Nooit*, gecombineerde verzoeken,
   spreiding, back-off, respect voor HTTP 429) zijn daarvoor bedoeld; zet ze niet lager om vaker op te vragen.

@@ -176,9 +176,16 @@ def parse_passes(payload: Any, tpc: str, tz: tzinfo) -> list[dict[str, Any]]:
                 "direction": str(p.get("LineDirection") or ""),
                 "transport_type": str(p.get("TransportType") or "").strip().lower(),
                 "wheelchair_accessible": wheelchair_accessible(p.get("WheelChairAccessible")),
+                # the operator's own words for a cancellation or delay, and what to do instead (KV78 fields)
+                "reason": _text(p.get("ReasonContent")),
+                "advice": _text(p.get("AdviceContent")),
             }
         )
     return out
+
+
+def _text(value: Any) -> str:
+    return " ".join(str(value).split()) if value not in (None, "") else ""
 
 
 def build_view(
@@ -189,7 +196,7 @@ def build_view(
     grace: int = 30,
     destinations: Iterable[str] = (),
 ) -> list[dict[str, Any]]:
-    """Upcoming departures, same shape as the ``vertrekken`` attribute of the yaml sensors."""
+    """Upcoming departures (the ``departures`` attribute), sorted by expected time."""
     now_ts = now.timestamp()
     wanted = {str(line).casefold() for line in lines}
     dests = [str(x).casefold() for x in destinations if str(x).strip()]
@@ -222,11 +229,54 @@ def build_view(
                 "transport_type": d.get("transport_type", ""),
                 "wheelchair_accessible": d.get("wheelchair_accessible"),
                 "journey_id": d.get("journey_id", ""),
+                "reason": d.get("reason", ""),
             }
         )
         items[-1]["summary"] = departure_summary(items[-1])
     items.sort(key=lambda x: x["exp"])
     return items[:limit] if limit else items
+
+
+def cancelled_view(
+    departures: Iterable[dict[str, Any]],
+    now: datetime,
+    lines: Iterable[str] = (),
+    grace: int = 30,
+    destinations: Iterable[str] = (),
+) -> list[dict[str, Any]]:
+    """Upcoming cancelled departures (by planned time), with the operator's reason and advice when given."""
+    now_ts = now.timestamp()
+    wanted = {str(line).casefold() for line in lines}
+    dests = [str(x).casefold() for x in destinations if str(x).strip()]
+    items: list[dict[str, Any]] = []
+    for d in departures:
+        if d["status"] != STATUS_CANCEL:
+            continue
+        planned = d["planned"].timestamp()
+        if planned <= now_ts - grace:
+            continue
+        if wanted and d["line"].casefold() not in wanted:
+            continue
+        if dests and not any(x in d["destination"].casefold() for x in dests):
+            continue
+        items.append(
+            {
+                "planned": d["planned"].astimezone(now.tzinfo).strftime("%H:%M"),
+                "minutes_until": round_half_up((planned - now_ts) / 60),
+                "line": d["line"],
+                "destination": d["destination"],
+                "reason": d.get("reason", ""),
+                "advice": d.get("advice", ""),
+                "transport_type": d.get("transport_type", ""),
+                "journey_id": d.get("journey_id", ""),
+                "cancelled": True,
+                "_ts": planned,
+            }
+        )
+    items.sort(key=lambda x: x["_ts"])
+    for item in items:
+        del item["_ts"]
+    return items
 
 
 def journey_states(
@@ -259,6 +309,11 @@ def journey_states(
             "time": d["expected"].astimezone(now.tzinfo).strftime("%H:%M"),
             "planned": d["planned"].astimezone(now.tzinfo).strftime("%H:%M"),
             "status": d["status"],
+            "journey_id": d.get("journey_id", ""),
+            "transport_type": d.get("transport_type", ""),
+            "reason": d.get("reason", ""),
+            "advice": d.get("advice", ""),
+            "tpc": d["tpc"],
         }
     return states
 

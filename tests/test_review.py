@@ -183,4 +183,7 @@ async def test_live_only_option_hides_timetable_only_departures_from_states(hass
     hass.config_entries.async_update_entry(e, options={})
     await hass.config_entries.async_setup(e.entry_id)
     await hass.async_block_till_done()
+    # schedule 'never': no refresh by itself after the reload; the action fetches the data
+    await hass.services.async_call("ovapi_bus_departures", "refresh", {"entity_id": "all"}, blocking=True)
+    await hass.async_block_till_done()
     assert hass.states.get("sensor.ovapi_k_next_departure").state != "unknown"

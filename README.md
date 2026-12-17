@@ -60,8 +60,13 @@
   sends them.
 - 📍 **In-time refreshing instead of constant polling:** nothing is polled by default; refresh by button,
   schedule, or automatically when a person or device enters the stop's zone.
-- 🔔 **Events** for cancelled, delayed and live buses.
-- ⚙️ **Actions** `refresh` and `get_departures` (with a response, no extra OVapi call).
+- 🪧 **Departure board card** for your dashboard, with countdown, delays, live vehicles and cancellations
+  (see [Departure board card](#departure-board-card)).
+- 🧭 **Profiles:** one choice per stop (*Stop near home*, *Commute*, *Departure board*, *Now and then*) sets
+  its refresh settings.
+- 🔔 **Events** for cancelled, delayed and live buses, with the operator's reason.
+- 🗣️ **Assist:** "When does the bus leave?" (see [Assist](#assist)).
+- ⚙️ **Actions** `refresh` (answers per stop) and `get_departures` (with a response, no extra OVapi call).
 - 🛡️ **Gentle on OVapi:** stops are combined into few requests, automatic calls are spaced out, with
   back-off per stop, a global pause on repeated errors, and full respect for HTTP 429 rate limits.
 - 🩺 **Repairs and diagnostics** (locations redacted).
@@ -114,6 +119,8 @@ default_zoom: 16
 - [Refreshing](#refreshing)
 - [Action: get_departures](#action-get_departures)
 - [Events](#events)
+- [Departure board card](#departure-board-card)
+- [Assist](#assist)
 - [Examples](#examples)
 - [Error protection and repairs](#error-protection-and-repairs)
 - [History (recorder)](#history-recorder)
@@ -200,7 +207,20 @@ Every release also has `ovapi_bus_departures.zip.sha256`; check the download wit
    tram, metro or ferry.
 3. Tick the stops. The first time, the stop file from [NDOV Loket](https://data.ndovloket.nl/haltes/)
    is downloaded (about 13 MB). At most 25 directions are listed; reduce the radius to see the rest.
-4. Per stop: a name, the lines you want (empty = all) and optionally only certain destinations.
+4. Per stop: a name, the lines you want (empty = all), optionally only certain destinations, a
+   **profile** and an **area**:
+
+   | Profile | Sets |
+   |---|---|
+   | *General defaults* | the defaults of *Configure → Settings* |
+   | *Stop near home* | no schedule; refresh when you walk to it |
+   | *Commute, morning* | every 30 min 06–09 + when you walk to it |
+   | *Commute, evening* | every 30 min 16–19 + when you walk to it |
+   | *Departure board* | hourly and when the board runs empty (06–22), for a wall panel |
+   | *Now and then* | only the *Refresh* button or your own automation |
+
+   Every setting can be changed on the stop's device afterwards. *Edit stop* can set a profile again
+   (*Keep the current settings* changes nothing) and move the device to another area.
 
 Change anything later under **Configure**: *Search stops*, *Add stop by TPC code*, *Edit stop*,
 *Remove stops*, *Settings*.
@@ -213,9 +233,10 @@ Entity IDs start with `ovapi_<stop>_`, for example `sensor.ovapi_example_town_ma
 
 | Entity | Content |
 |---|---|
-| **Departures** | `14:05 (Line 74)`, `No departures` or `Refresh data`; attribute `departures` lists every upcoming bus |
+| **Departures** | `14:05 (Line 74)`, `No departures` or `Refresh data`; attribute `departures` lists every upcoming bus, `cancelled` the cancelled ones (with `reason` and `advice`), `stale` is true while the data is out of date |
 | **Next departure** | timestamp of the next bus, in whole minutes; icon follows the transport type (bus, tram, metro, ferry). Attributes: `summary` (`26 → IJburg (+3 min)`), line, destination, delay, `live` |
-| **Lines** / **Line 34**, … | lines in the data; next departure per line (optional), also with `summary` |
+| **Leave home** | when to leave home for the first departure you can still catch on foot (see *Walking time from home*); attributes `summary`, `departure`, `minutes_until_leave` |
+| **Lines** / **Line 34**, … | lines in the data; next departure per line (optional, off by default since 1.2.0), also with `summary` |
 | **Live departure** | on while a bus is really driving (`DRIVING` / `ARRIVED`) |
 | **Departure events** | event entity: `cancelled`, `delayed`, `live` |
 | **Stop on map** | map marker, see [Stop on the map](#stop-on-the-map) |
@@ -232,11 +253,16 @@ does not say) and `journey_id` (OVapi's id of the journey, the same at every sto
 | Entity | Default |
 |---|---|
 | **Refresh frequency** | *Never* · Daily (06:00) · Hourly · Every 30 min (06–09) · Every 30 min (16–19) · Every 5 min · Every 5 min (06–09 and 16–19) |
+| **Refresh when departures are empty** | switch, *off* for new stops: on = refresh once (06–22) when the last departure is gone, also with nobody near; off = the refresh frequency is the limit (during a zone visit an empty stop always refreshes once) |
 | **Refresh when in zone** | switch |
 | **Refresh only when approaching** | switch |
 | **Zone radius** | 500 m |
 | **Refresh frequency in zone** | 2 min (On entry (once), 2, 5, 10, 15 min) |
 | **Stop refreshing in zone after** | 30 min (10, 30, 60, 120 min, Unlimited) |
+| **Walking time from home** | minutes from the Home Assistant location to the stop at 5 km/h (0 for stops more than 2.5 km away); 0 = no *Leave home* time |
+
+The **Refresh frequency** entity shows `requests_per_day` and an explanation; schedules of 100 requests a day
+or more get a warning (OVapi is a free service).
 
 ### Diagnostics
 
@@ -249,15 +275,24 @@ The **OVapi** device has **Refresh all stops**.
 
 *Only live departures count as next departure* (*Configure → Settings*) ignores timetable-only buses.
 
+**Workday sensor** (*Configure → Settings*, optional): with a binary sensor of the
+[Workday](https://www.home-assistant.io/integrations/workday/) integration, the commute schedules (every 30 min
+06–09 or 16–19, every 5 min in rush hours) skip weekends and holidays. Other schedules run every day.
+
 ## Refreshing
 
 ```yaml
 action: ovapi_bus_departures.refresh
 target:
   entity_id: all      # or specific stops, devices or areas
+response_variable: result   # optional: what happened per stop
 ```
 
+With a `response_variable` the action answers per stop with `stop`, `stop_key`, `result` (`ok`, `part`,
+`fail`, or skipped: `rate`, `gap`, `busy`), `fetched` and `error`.
+
 - A stop ignores a second manual refresh within 10 seconds.
+- Scheduled refreshes of one installation start at a fixed offset of up to 90 seconds after the clock time.
 - **Zone visit:** one refresh on entry, then the chosen interval until the stop time. Persons in the zone
   share a visit, but **another person who arrives** refreshes too and restarts the visit window. The same
   person coming back within the cool-down does not.
@@ -294,20 +329,21 @@ logging writes every one.
 
 | Code | Trigger |
 |---|---|
-| `STRT` | first refresh after (re)loading the integration |
+| `STRT` | Home Assistant started: stops with a schedule or *Refresh when departures are empty*, with someone near, or added just now |
 | `SCHD` | refresh schedule |
 | `ZENT` | the first followed person entered the zone radius (start of a visit) |
 | `ZNEW` | another followed person arrived during a visit; the visit window restarts |
 | `ZINT` | interval refresh during a visit (*Refresh only when approaching* off) |
 | `ZAPR` | interval refresh during a visit because someone got closer (*Refresh only when approaching* on) |
 | `TDEP` | once per visit, just before you would have to walk to the next departure you can still catch |
-| `EMPT` | the last departure left (daytime; only with a schedule other than *Never*, or during a visit) |
+| `EMPT` | the last departure left (daytime): with the switch *Refresh when departures are empty* on, or during a zone visit |
 | `BTN` / `BALL` | *Refresh* button of the stop / *Refresh all stops* |
 | `ACT` | action `ovapi_bus_departures.refresh` |
+| `ASST` | Assist was asked when the bus leaves and the data was older than 2 minutes |
 
 Result: `ok`, `part` (some TPC codes failed), `fail`; or skipped: `gap` (too soon after the previous one),
 `busy` (a refresh was running), `paus` (stop paused), `boff` (waiting after errors), `blk` (OVapi paused),
-`rate` (OVapi rate limit). The triggers are kept across restarts.
+`rate` (OVapi rate limit), `wday` (commute schedule on a day off). The triggers are kept across restarts.
 
 ## Action: get_departures
 
@@ -328,7 +364,8 @@ response_variable: bus
 
 The response has `departures` (sorted by time) and `stops`. A departure has `stop`, `line`,
 `destination`, `summary`, `time`, `planned`, `expected`, `minutes_until`, `delay_min`, `status`, `live`,
-`transport_type`, `wheelchair_accessible` and `journey_id`.
+`transport_type`, `wheelchair_accessible` and `journey_id`. Each item of `stops` also has `cancelled`: the
+stop's cancelled departures with `planned`, `line`, `destination`, `reason` and `advice`.
 
 ## Events
 
@@ -340,7 +377,8 @@ The response has `departures` (sorted by time) and `stops`. A departure has `sto
 | `delayed` | the delay grew by at least the set minutes (*Configure → Settings*, default 5) |
 | `live` | the journey got a driving bus |
 
-Attributes: `line`, `destination`, `planned`, `time`, `delay_min`, `minutes_until`, `status`.
+Attributes: `line`, `destination`, `planned`, `time`, `delay_min`, `minutes_until`, `status`, `journey_id`,
+`transport_type`, `reason` and `advice` (the operator's text, when it sends one), `tpc` and `stop`.
 
 ```yaml
 triggers:
@@ -351,8 +389,45 @@ conditions:
 actions:
   - action: notify.mobile_app_phone
     data:
-      message: "Line {{ trigger.to_state.attributes.line }} of {{ trigger.to_state.attributes.planned }} is cancelled"
+      message: >
+        Line {{ trigger.to_state.attributes.line }} of {{ trigger.to_state.attributes.planned }} is cancelled.
+        {{ trigger.to_state.attributes.reason }}
 ```
+
+## Departure board card
+
+The integration brings its own dashboard card; it is loaded automatically. *Edit dashboard → + Add card →
+OVapi departure board*, then pick the stop's **Departures** sensor. Or in YAML:
+
+```yaml
+type: custom:ovapi-departure-board
+entity: sensor.ovapi_example_town_market_departures
+title: Bus stop             # optional, default: the stop name
+max: 6                      # rows, 1-20
+show_cancelled: true        # cancelled departures, struck through, with the operator's reason
+show_accessibility: false   # wheelchair icon
+show_refresh: true          # refresh button (calls ovapi_bus_departures.refresh)
+```
+
+Per departure: line (with a bus, tram, metro or ferry icon), destination, minutes until departure (counting down
+in the browser, without asking OVapi), expected time and delay, and a pulsing dot for a live vehicle or a
+clock for a timetable-only departure. Passenger messages show above the list. Out-of-date data shows
+*refresh to see departures*. The texts follow the language of your Home Assistant profile (Dutch or English).
+
+## Assist
+
+Ask your voice assistant or chat agent **when the bus leaves**: *"Wanneer gaat de bus?"*, *"When does the next
+bus leave?"*. The answer gives per stop the line, destination, time, minutes until departure and delay, and
+when to leave home when the stop has a walking time.
+
+- **Which stops:** the stop you name (*"wanneer gaat de bus bij Kromme-Rijnlaan"* in your own sentences), the
+  stops in the area you name or in the area of the voice satellite, otherwise the stops close to home; at most
+  three. Set the area of a stop when you add or edit it.
+- **Fresh data:** data older than 2 minutes is refreshed first (trigger `ASST`).
+- **Agents:** LLM-based agents use the intent `OvapiNextDeparture` as a tool (expose the stops' sensors to Assist).
+  Home Assistant's own agent understands Dutch and English sentences out of the box. In your own
+  [custom sentences](https://www.home-assistant.io/voice_control/custom_sentences/) you can call the intent with
+  the slots `name` (part of the stop name) or `area`.
 
 ## Examples
 
@@ -457,7 +532,7 @@ automations and the `get_departures` action keep working: they use the current s
 
 | Symptom | Check |
 |---|---|
-| Nothing refreshes | The refresh frequency is *Never* by default. Use the button, a schedule, or *Refresh when in zone* with a person selected. |
+| Nothing refreshes | The refresh frequency is *Never* by default: such a stop also waits after a restart. Use the button, a schedule, a profile, or *Refresh when in zone* with a person selected. |
 | *Refresh data* as state | Data is stale or no bus is left today. Press *Refresh*. |
 | Refresh button does nothing | An OVapi rate limit may be active (see *Repairs*); it ends by itself, after at most 30 minutes. |
 | Stop search finds stops but none with live data | OVapi may be rate limiting or down. Try again later. |

@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.2.0]
+### Added
+- **Departure board card.** A dashboard card that comes with the integration: *+ Add card → OVapi departure board*, or `type: custom:ovapi-departure-board` with the stop's *Departures* sensor. It shows the next departures with line, destination, minutes until departure (counting down in the browser), delay, a live marker, passenger messages and cancelled departures with the operator's reason, plus a *Refresh* button. Dutch and English, with a visual editor. See *Departure board card* in the README.
+- **Profiles per stop.** When you add a stop, one question sets its refresh settings: *Stop near home*, *Commute, morning*, *Commute, evening*, *Departure board* or *Now and then* (or the general defaults). When you edit a stop you can choose a profile again; *Keep the current settings* changes nothing. Every setting can still be changed on the stop's device. The zone radius stays as it is.
+- **Area per stop.** Choose the room or area of a stop's device when you add or edit it, for Assist and dashboards.
+- **Assist: "When does the bus leave?"** The intent `OvapiNextDeparture` answers with the next departure of your stops: the stop you name, the stops in the area you name or in the area of the voice satellite, otherwise the stops close to home. Data older than 2 minutes is refreshed first (`ASST`). LLM agents get it as a tool; Home Assistant's own agent understands Dutch and English sentences such as *wanneer gaat de bus* and *when does the next bus leave*.
+- **Cancelled departures with the reason.** The *Departures* sensor has a new attribute `cancelled`: upcoming cancelled departures with `planned`, `line`, `destination`, `reason` and `advice` as the operator sends them (for example *Deze halte is vervallen voor lijn 74*). The `departures` attribute is unchanged. `get_departures` returns them per stop as `cancelled`.
+- **Richer events.** `cancelled`, `delayed` and `live` events now also carry `journey_id`, `transport_type`, `reason`, `advice`, `tpc` and `stop`, so an automation can tell journeys apart and say why a bus is cancelled.
+- **The `refresh` action answers per stop** when you give it a `response_variable`: `result` (`ok`, `part`, `fail`, or skipped: `rate`, `gap`, `busy`), `fetched` and `error`. Without a response variable it works as before.
+- **Workday sensor for the commute schedules.** *Configure → Settings → Workday sensor*: choose a binary sensor of the Workday integration and the commute schedules (every 30 min 06–09 or 16–19, every 5 min in rush hours) skip weekends and holidays (trigger result `wday`). Other schedules run every day.
+- **Switch per stop: _Refresh when departures are empty_**, with a general default under *Configure → Settings → defaults* (also on the first install screen; *Apply to existing stops* sets it for every stop). On: when the last departure is gone, the stop refreshes once (06:00–22:00), also with nobody near (`EMPT`). **Off by default**, also for existing stops after the update.
+- The *Refresh frequency* entity shows `requests_per_day` and an explanation, with a warning for schedules that ask OVapi 100 times a day or more (*Every 5 min* all day is 288).
+- The *Departures* sensor has `stale` (true while the data is out of date).
+- The stop devices show the integration version.
+
+### Changed
+- **The refresh schedule you choose is the limit.** With the new switch off, an empty board only refreshes during a zone visit, when someone is near the stop. Before, every stop with a schedule other than *Never* also refreshed each time its board ran empty, about every 1.5 hours during the day, so *Daily* meant some ten refreshes a day. Now *Daily* is once a day and *Never* is never; between those refreshes the stop shows the *refresh data* state when the board is empty. Turn the switch on for a stop that should keep its board filled.
+- **Line sensors are off by default for new installations.** Existing installations keep them (*Configure → Settings*).
+- **Data counts as out of date after 1 hour by default** (was 12 hours): OVapi asks not to keep its data for more than 30 minutes. Installations that saved their own value keep it (*Configure → Settings*).
+- **Scheduled refreshes are spread:** every installation starts its scheduled refreshes at its own fixed offset of up to 90 seconds after the clock time, so OVapi does not get every installation at 06:00:00 sharp. The stops of one installation still share their requests.
+
+### Fixed
+- The progress text when you add several directions ("Direction 1 of 2") was Dutch also in an English Home Assistant.
+
 ## [1.1.4]
 ### Changed
 - **Refresh frequency in zone: every 2 minutes by default** (was 5). People walk to a stop: at about 5 km/h you cross the default 500 m zone in some 6 minutes, so a 5-minute tick gave at most one refresh on the way. With *Refresh only when approaching* (on by default) a refresh only happens while someone is getting closer, so standing at the stop costs nothing. Existing stops keep their setting; it applies to new stops and to *Configure → Settings → defaults*.

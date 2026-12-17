@@ -33,23 +33,23 @@ PLACE_RADIUS = 2000  # m: search radius after looking up a place name (the map z
 STREET_RADIUS = 500  # m: straat + plaats
 ADDRESS_RADIUS = 250  # m: huisadres of postcode
 CONF_LINE_SENSORS = "line_sensors"
-DEFAULT_LINE_SENSORS = True
+DEFAULT_LINE_SENSORS = False  # since 1.2.0; entries made before keep them (migration to version 1.2)
 CONF_DESTINATIONS = "destinations"
 MODES = ("bus", "tram", "metro", "boat")  # transport modes with realtime data at OVapi
 DEFAULT_MODES = ["bus"]
-DEFAULT_STALE_HOURS = 12
+DEFAULT_STALE_HOURS = 1  # OVapi asks not to keep its data for more than 30 minutes (was 12 before 1.2.0)
 SERVICE_REFRESH = "refresh"
 SERVICE_GET_DEPARTURES = "get_departures"
 CONF_REFRESH_NDOV = "refresh_ndov"
 
 DEFAULT_RADIUS = 250
-GRACE_SECONDS = 30  # bus blijft 30 s na vertrek zichtbaar
+GRACE_SECONDS = 30  # a bus stays visible for 30 s after its departure time
 
 RETRY_DELAYS = (1, 3)  # seconds to wait before attempts 2 and 3 on transient OVapi errors
 MAX_PARALLEL_REQUESTS = 5  # concurrent single-code requests
 BATCH_CHUNK = 40  # TPC-codes per gecombineerd OVapi-verzoek
 FIRST_REFRESH_TIMEOUT = 10  # seconds startup waits at most for the first refresh
-NDOV_OUTDATED_DAYS = 90  # daarna een reparatiemelding: haltebestand opnieuw downloaden
+NDOV_OUTDATED_DAYS = 90  # after that a repair issue: download the stop file again
 MAX_FALLBACK_REQUESTS = 12  # extra OVapi requests per refresh to find the code that breaks a combined request
 BAD_CODE_QUARANTINE = 3600  # seconds a TPC code that OVapi rejects (HTTP 4xx) is left out of automatic requests
 REQUEST_TIMEOUT = 30  # grote stations geven grote antwoorden
@@ -74,6 +74,8 @@ ID_SUFFIX = {
     "lines": "lines",
     "nearby_count": "persons_nearby",
     "distance_to_person": "distance_to_person",
+    "walking_time": "walking_time",
+    "leave_home": "leave_home",
     "error_count": "consecutive_errors",
     "location": "",
     "refresh": "refresh",
@@ -83,12 +85,14 @@ ID_SUFFIX = {
     "proximity_radius": "zone_radius",
     "refresh_on_approach": "refresh_when_in_zone",
     "approach_only": "refresh_only_when_approaching",
+    "refresh_when_empty": "refresh_when_departures_are_empty",
     "paused": "paused",
     "live_departure": "live_departure",
     "departure_events": "departure_events",
 }
 ENTITY_ID_PREFIX = "ovapi"
-USER_AGENT = "HomeAssistant-ovapi_bus_departures/1.1.4 (custom integration; OVapi KV78Turbo client)"
+INTEGRATION_VERSION = "1.2.0"  # same as manifest.json (shown as the software version of the stop devices)
+USER_AGENT = "HomeAssistant-ovapi_bus_departures/1.2.0 (custom integration; OVapi KV78Turbo client)"
 STATIC_URL = "/ovapi_bus_departures_static"  # public path for the map logo (entity_picture)
 PDOK_URL = "https://api.pdok.nl/bzk/locatieserver/search/v3_1/free"
 PDOK_SUGGEST_URL = "https://api.pdok.nl/bzk/locatieserver/search/v3_1/suggest"  # also returns spelling corrections
@@ -114,6 +118,10 @@ CONF_DEFAULT_REFRESH_ON_ZONE = "default_refresh_on_approach"
 CONF_DEFAULT_ZONE_INTERVAL = "default_zone_interval"
 CONF_DEFAULT_ZONE_STOP_AFTER = "default_zone_stop_after"
 CONF_DEFAULT_APPROACH_ONLY = "default_approach_only"
+CONF_DEFAULT_REFRESH_WHEN_EMPTY = "default_refresh_when_empty"  # new stops: off
+CONF_PROFILE = "profile"  # per stop: near_home, commute_morning, ... (see profiles.py)
+CONF_AREA = "area"  # per stop: area of the device (for Assist and dashboards)
+CONF_WORKDAY_ENTITY = "workday_entity"  # binary sensor (Workday integration): rush-hour schedules skip days off
 CONF_APPLY_EXISTING = "apply_existing"
 CONF_SECTION_DEFAULTS = "defaults"
 CONF_SECTION_PROTECTION = "protection"
@@ -149,10 +157,15 @@ ZONE_LEAVE_MARGIN_M = 50
 # Departure-aware refresh: once per visit, at (next departure - walking time - lead), so delays and cancellations
 # show up when you decide to go. Walking time = distance of the nearest person in the zone / WALK_SPEED_MS.
 WALK_SPEED_MS = 1.4  # about 5 km/h
+WALK_DEFAULT_MAX_M = 2500  # walking time per stop: a default only for stops within this distance of home
+WALK_MAX_MIN = 60
 DEPARTURE_REFRESH_LEAD_S = 120  # hysteresis: someone in the zone only leaves it beyond radius + this (or + GPS accuracy)
 
 # Refresh triggers: short reason codes, kept per stop (attribute 'recent_triggers' of 'Updated', diagnostics, debug log)
 TRIGGER_HISTORY = 20
+# Scheduled refreshes of one installation start this many seconds (at most) after the clock time, the same
+# for all its stops: installations differ, so OVapi does not get every installation at 06:00:00 sharp
+SCHEDULE_SPREAD_S = 90
 TRIG_STARTUP = "STRT"  # first refresh after (re)loading the integration
 TRIG_SCHEDULE = "SCHD"  # refresh schedule (select 'Refresh schedule')
 TRIG_ZONE_ENTER = "ZENT"  # first followed person entered the zone radius (start of a visit)
@@ -160,9 +173,10 @@ TRIG_ZONE_ARRIVAL = "ZNEW"  # another followed person arrived during a visit (or
 TRIG_ZONE_INTERVAL = "ZINT"  # interval refresh during a visit ('approach only' off)
 TRIG_ZONE_APPROACH = "ZAPR"  # interval refresh during a visit because someone got closer ('approach only' on)
 TRIG_DEPARTURE = "TDEP"  # once per visit: just before you would have to walk to the next departure
-TRIG_EMPTY = "EMPT"  # the last departure left (daytime, only with a schedule or during a visit)
+TRIG_EMPTY = "EMPT"  # the last departure left (daytime): with the stop's switch on, or during a zone visit
 TRIG_BUTTON = "BTN"  # Refresh button of the stop
 TRIG_BUTTON_ALL = "BALL"  # Refresh all stops button
+TRIG_ASSIST = "ASST"  # Assist asked when the bus leaves (data older than a few minutes)
 TRIG_ACTION = "ACT"  # action ovapi_bus_departures.refresh (automation, script)
 TRIG_AUTO = "AUTO"  # automatic refresh without a more specific reason
 TRIG_MANUAL = "MAN"  # manual refresh without a more specific reason

@@ -15,14 +15,16 @@ from .const import (
     CONF_DEFAULT_ZONE_STOP_AFTER,
 )
 from .coordinator import DutchBusConfigEntry, StopCoordinator
-from .defaults import get_defaults
+from .profiles import stop_defaults
 from .schedules import (
     DEFAULT_SCHEDULE,
     DEFAULT_ZONE_INTERVAL,
     DEFAULT_ZONE_STOP_AFTER,
+    HEAVY_REQUESTS_PER_DAY,
     SCHEDULES,
     ZONE_INTERVALS,
     ZONE_STOP_AFTER,
+    requests_per_day,
 )
 from .sensor import DutchBusEntity
 
@@ -42,11 +44,17 @@ class RefreshSchedule(DutchBusEntity, SelectEntity, RestoreEntity):
 
     def __init__(self, coordinator: StopCoordinator) -> None:
         super().__init__(coordinator, "refresh_schedule")
-        self._attr_current_option = get_defaults(coordinator.entry.options)[CONF_DEFAULT_SCHEDULE]
+        self._attr_current_option = stop_defaults(coordinator.entry.options, coordinator.stop)[CONF_DEFAULT_SCHEDULE]
 
     @property
     def available(self) -> bool:
         return True  # the schedule can be set even when OVapi does not answer
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        per_day = requests_per_day(self._attr_current_option or "never")
+        key = "explain_refresh_schedule_heavy" if per_day >= HEAVY_REQUESTS_PER_DAY else "explain_refresh_schedule"
+        return {"requests_per_day": per_day, "explanation": self.coordinator.t(key, count=per_day)}
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
@@ -98,7 +106,7 @@ class ZoneRefreshFrequency(_ZoneSelect):
 
     def __init__(self, coordinator: StopCoordinator) -> None:
         super().__init__(coordinator, "zone_refresh")
-        self._attr_current_option = get_defaults(coordinator.entry.options)[CONF_DEFAULT_ZONE_INTERVAL]
+        self._attr_current_option = stop_defaults(coordinator.entry.options, coordinator.stop)[CONF_DEFAULT_ZONE_INTERVAL]
 
     def _apply(self) -> None:
         self.coordinator.zone_interval_min = ZONE_INTERVALS[self._attr_current_option or DEFAULT_ZONE_INTERVAL]
@@ -113,7 +121,7 @@ class ZoneStopAfter(_ZoneSelect):
 
     def __init__(self, coordinator: StopCoordinator) -> None:
         super().__init__(coordinator, "zone_stop_after")
-        self._attr_current_option = get_defaults(coordinator.entry.options)[CONF_DEFAULT_ZONE_STOP_AFTER]
+        self._attr_current_option = stop_defaults(coordinator.entry.options, coordinator.stop)[CONF_DEFAULT_ZONE_STOP_AFTER]
 
     def _apply(self) -> None:
         self.coordinator.zone_stop_after_min = ZONE_STOP_AFTER[self._attr_current_option or DEFAULT_ZONE_STOP_AFTER]

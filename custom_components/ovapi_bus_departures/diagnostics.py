@@ -12,10 +12,23 @@ from .api import TLS_VERIFICATION
 from .const import DOMAIN
 from .coordinator import DutchBusConfigEntry, StopCoordinator
 
+# Distances count as locations: a named stop plus its distance to home (or to a person) gives away where
+# someone lives. Diagnostics are built on every download and never stored, so this applies to every download.
 TO_REDACT = {
     "lat", "lon", "latitude", "longitude", "Latitude", "Longitude", "person_entities", "persons",
     "address", "coordinates", "location", "marker", "nearest_entity",
+    "distance_m", "nearest_m", "walking_time_min",
 }
+RAW_PASSES_PER_STOP = 5  # enough to see the OVapi format, without a 200 kB download
+
+
+def _trim_passes(answer: Any) -> Any:
+    """Keep the first RAW_PASSES_PER_STOP passes (by expected departure) of one timing point answer."""
+    if not isinstance(answer, dict) or not isinstance(answer.get("Passes"), dict):
+        return answer
+    passes = answer["Passes"]
+    first = sorted(passes, key=lambda k: str((passes[k] or {}).get("ExpectedDepartureTime", "")))[:RAW_PASSES_PER_STOP]
+    return {**answer, "Passes": {k: passes[k] for k in first}, "passes_total": len(passes)}
 
 
 async def _raw_response(c: StopCoordinator) -> dict[str, Any]:
@@ -25,7 +38,13 @@ async def _raw_response(c: StopCoordinator) -> dict[str, Any]:
     except Exception as err:  # noqa: BLE001
         return {"error": str(err)}
     return {
-        code: (res[code] if isinstance(res, dict) and code in res else str(res) if isinstance(res, BaseException) else None)
+        code: (
+            _trim_passes(res[code])
+            if isinstance(res, dict) and code in res
+            else str(res)
+            if isinstance(res, BaseException)
+            else None
+        )
         for code, res in results.items()
     }
 
@@ -49,6 +68,7 @@ async def _stop_diagnostics(c: StopCoordinator) -> dict[str, Any]:
             "schedule": c.schedule,
             "refresh_on_approach": c.refresh_on_approach,
             "approach_only": c.approach_only,
+            "refresh_when_empty": c.refresh_when_empty,
             "zone_interval_min": c.zone_interval_min,
             "zone_stop_after_min": c.zone_stop_after_min,
             "zone_cooldown_min": c.zone_cooldown_min,

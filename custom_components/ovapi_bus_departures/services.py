@@ -113,13 +113,31 @@ def _shape(d: dict[str, Any], stop: str) -> dict[str, Any]:
 
 
 def async_register_services(hass: HomeAssistant) -> None:
-    async def _refresh(call: ServiceCall) -> None:
-        """No target = all stops, otherwise only the targeted stops (devices, entities, areas, ``entity_id: all``)."""
+    async def _refresh(call: ServiceCall) -> ServiceResponse:
+        """No target = all stops, otherwise only the targeted stops (devices, entities, areas, ``entity_id: all``).
+
+        The response says per stop what happened: ok, part, fail, or why it was skipped (rate, gap, busy).
+        """
         coordinators = _all_coordinators(hass)
         selected, targeted = _targeted(hass, call, coordinators)
         if targeted:
             coordinators = selected
-        await asyncio.gather(*(c.async_manual_refresh(TRIG_ACTION) for c in coordinators.values()), return_exceptions=True)
+        stops = sorted(coordinators.values(), key=lambda x: x.stop["name"].casefold())
+        results = await asyncio.gather(*(c.async_manual_refresh(TRIG_ACTION) for c in stops), return_exceptions=True)
+        if not call.return_response:
+            return None
+        return {
+            "stops": [
+                {
+                    "stop": c.stop["name"],
+                    "stop_key": c.key,
+                    "result": "fail" if isinstance(result, BaseException) else result,
+                    "fetched": c.data["fetched"].isoformat() if c.data else None,
+                    "error": str(result) if isinstance(result, BaseException) else c.last_error,
+                }
+                for c, result in zip(stops, results, strict=True)
+            ]
+        }
 
     async def _get_departures(call: ServiceCall) -> ServiceResponse:
         """Upcoming departures of the targeted stops and/or the stops inside a zone; no request to OVapi."""
@@ -149,12 +167,15 @@ def async_register_services(hass: HomeAssistant) -> None:
                     "fetched": c.data["fetched"].isoformat() if c.data else None,
                     "stale": c.is_stale(),
                     "departures": items,
+                    "cancelled": [] if c.is_stale() else c.cancelled(),
                 }
             )
         combined.sort(key=lambda x: x["expected"])
         return {"departures": cast(Any, combined[:limit]), "stops": cast(Any, per_stop)}
 
-    hass.services.async_register(DOMAIN, SERVICE_REFRESH, _refresh, schema=REFRESH_SCHEMA)
+    hass.services.async_register(
+        DOMAIN, SERVICE_REFRESH, _refresh, schema=REFRESH_SCHEMA, supports_response=SupportsResponse.OPTIONAL
+    )
     hass.services.async_register(
         DOMAIN,
         SERVICE_GET_DEPARTURES,

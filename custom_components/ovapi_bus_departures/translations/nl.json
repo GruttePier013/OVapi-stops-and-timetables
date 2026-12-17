@@ -6,6 +6,7 @@
         "description": "Standaardwaarden voor nieuwe haltes: vernieuwen en 'vernieuwen als in zone'. Later te wijzigen via Configureren → Instellingen, per halte via de instellingen-entiteiten.",
         "data": {
           "default_schedule": "Vernieuwingsfrequentie",
+          "default_refresh_when_empty": "Verversen als vertrektijden leeg zijn",
           "default_radius": "Zone radius",
           "default_refresh_on_approach": "Vernieuwen als in zone",
           "default_approach_only": "Alleen vernieuwen bij naderen",
@@ -13,7 +14,8 @@
           "default_zone_stop_after": "Vernieuwen in zone stoppen na"
         },
         "data_description": {
-          "default_schedule": "Hoe vaak een halte zichzelf ververst, los van de zone. 'Nooit' = alleen de knop, de zone of je eigen automatisering.",
+          "default_schedule": "Hoe vaak een halte zichzelf ververst, los van de zone. 'Nooit' = alleen de knop, de zone of je eigen automatisering. 'Elke 5 min' de hele dag is 288 verzoeken per dag per halte: gebruik liever de zone of een spitsschema.",
+          "default_refresh_when_empty": "Ververs één keer als het laatste vertrek van een halte weg is (overdag), ook als er niemand in de buurt is. Uit: de vernieuwingsfrequentie is de grens ('Dagelijks' is één keer per dag, 'Nooit' is nooit).",
           "default_radius": "Straal rond de halte (meters) waarbinnen een persoon als 'in de zone' telt.",
           "default_refresh_on_approach": "Ververs zodra een gevolgd persoon de zone binnenkomt. Staat een halte in de thuiszone van Home Assistant, dan staat dit voor die halte uit.",
           "default_approach_only": "Na de eerste vernieuwing bij binnenkomst alleen verversen als iemand binnen de zone minstens 25 m dichterbij is gekomen (meer bij een onnauwkeurige GPS-positie).",
@@ -98,10 +100,14 @@
           "name": "Naam",
           "lines": "Lijnen tonen (leeg = alle lijnen)",
           "extra_lines": "Andere lijnen (handmatig, optioneel)",
-          "destinations": "Alleen bestemmingen met… (kommagescheiden, leeg = alle)"
+          "destinations": "Alleen bestemmingen met… (kommagescheiden, leeg = alle)",
+          "profile": "Hoe gebruik je deze halte?",
+          "area": "Ruimte"
         },
         "data_description": {
-          "destinations": "Bijv. Station, Noord: toont alleen vertrekken waarvan de bestemming een van deze woorden bevat."
+          "destinations": "Bijv. Station, Noord: toont alleen vertrekken waarvan de bestemming een van deze woorden bevat.",
+          "profile": "Zet in één keer de vernieuwingsinstellingen van deze halte. Elke instelling blijft daarna aan te passen op het apparaat van de halte.",
+          "area": "Ruimte of gebied van het apparaat van de halte, bijvoorbeeld voor Assist ('wanneer gaat de bus in de gang?') en dashboards."
         }
       },
       "manual": {
@@ -126,12 +132,16 @@
           "extra_lines": "Andere lijnen (handmatig, optioneel)",
           "destinations": "Alleen bestemmingen met… (kommagescheiden, leeg = alle)",
           "marker": "Positie van de marker op de kaart",
-          "marker_reset": "Marker terugzetten naar de oorspronkelijke positie"
+          "marker_reset": "Marker terugzetten naar de oorspronkelijke positie",
+          "profile": "Hoe gebruik je deze halte?",
+          "area": "Ruimte"
         },
         "data_description": {
           "destinations": "Bijv. Station, Noord: toont alleen vertrekken waarvan de bestemming een van deze woorden bevat.",
           "marker": "Sleep de pin om alleen de marker op de HA-kaart te verschuiven. Afstanden en zones blijven de echte haltepositie gebruiken.",
-          "marker_reset": "Vink aan en verstuur om de verschoven marker te resetten."
+          "marker_reset": "Vink aan en verstuur om de verschoven marker te resetten.",
+          "profile": "Kies een profiel om de vernieuwingsinstellingen van deze halte opnieuw te zetten (de zone-radius blijft). 'Houden' verandert niets.",
+          "area": "Ruimte of gebied van het apparaat van de halte, bijvoorbeeld voor Assist ('wanneer gaat de bus in de gang?') en dashboards."
         }
       },
       "extra_options": {
@@ -257,10 +267,14 @@
           "name": "Naam",
           "lines": "Lijnen tonen (leeg = alle lijnen)",
           "extra_lines": "Andere lijnen (handmatig, optioneel)",
-          "destinations": "Alleen bestemmingen met… (kommagescheiden, leeg = alle)"
+          "destinations": "Alleen bestemmingen met… (kommagescheiden, leeg = alle)",
+          "profile": "Hoe gebruik je deze halte?",
+          "area": "Ruimte"
         },
         "data_description": {
-          "destinations": "Bijv. Station, Noord: toont alleen vertrekken waarvan de bestemming een van deze woorden bevat."
+          "destinations": "Bijv. Station, Noord: toont alleen vertrekken waarvan de bestemming een van deze woorden bevat.",
+          "profile": "Zet in één keer de vernieuwingsinstellingen van deze halte. Elke instelling blijft daarna aan te passen op het apparaat van de halte.",
+          "area": "Ruimte of gebied van het apparaat van de halte, bijvoorbeeld voor Assist ('wanneer gaat de bus in de gang?') en dashboards."
         }
       },
       "manual": {
@@ -295,12 +309,16 @@
           "extra_lines": "Andere lijnen (handmatig, optioneel)",
           "destinations": "Alleen bestemmingen met… (kommagescheiden, leeg = alle)",
           "marker": "Positie van de marker op de kaart",
-          "marker_reset": "Marker terugzetten naar de oorspronkelijke positie"
+          "marker_reset": "Marker terugzetten naar de oorspronkelijke positie",
+          "profile": "Hoe gebruik je deze halte?",
+          "area": "Ruimte"
         },
         "data_description": {
           "destinations": "Bijv. Station, Noord: toont alleen vertrekken waarvan de bestemming een van deze woorden bevat.",
           "marker": "Sleep de pin om alleen de marker op de HA-kaart te verschuiven. Afstanden en zones blijven de echte haltepositie gebruiken.",
-          "marker_reset": "Vink aan en verstuur om de verschoven marker te resetten."
+          "marker_reset": "Vink aan en verstuur om de verschoven marker te resetten.",
+          "profile": "Kies een profiel om de vernieuwingsinstellingen van deze halte opnieuw te zetten (de zone-radius blijft). 'Houden' verandert niets.",
+          "area": "Ruimte of gebied van het apparaat van de halte, bijvoorbeeld voor Assist ('wanneer gaat de bus in de gang?') en dashboards."
         }
       },
       "remove_stops": {
@@ -317,6 +335,7 @@
           "map_logo": "Logo op de HA-kaart gebruiken (uit = gewoon bus-icoon)",
           "stale_hours": "Na hoeveel uur zijn busgegevens verouderd?",
           "line_sensors": "Per lijn een sensor aanmaken (bijv. Lijn 74)",
+          "workday_entity": "Werkdag-sensor (optioneel)",
           "zone_cooldown": "Afkoeltijd tussen bezoeken (minuten)",
           "minute_updates": "Minuten tot vertrek elke minuut bijwerken",
           "live_only": "Alleen live vertrektijden tellen als volgende vertrek",
@@ -326,13 +345,15 @@
           "zone_cooldown": "Een nieuw bezoek (met een nieuwe vernieuwing bij binnenkomst) begint pas als de zone zo lang leeg was. Meerdere personen delen één bezoek.",
           "minute_updates": "Uit: de entiteiten worden alleen bijgewerkt bij een verversing of als een bus vertrekt (minder schrijfacties). De getoonde minuten lopen dan niet mee.",
           "live_only": "Aan: een vertrek zonder rijdend voertuig (status anders dan DRIVING of ARRIVED, dus alleen dienstregeling) wordt niet gebruikt voor de status van de halte, het volgende vertrek en de lijnsensoren; die tonen dan Onbekend of Geen bussen. De lijsten in de attributen bevatten nog steeds alles, met per vertrek een `live`-vlag.",
-          "delay_event_minutes": "De entiteit *Vertrekgebeurtenissen* geeft `delayed` als een bus zoveel minuten extra vertraging krijgt (en opnieuw bij elke volgende stap van die grootte). Daarnaast `cancelled` en `live`."
+          "delay_event_minutes": "De entiteit *Vertrekgebeurtenissen* geeft `delayed` als een bus zoveel minuten extra vertraging krijgt (en opnieuw bij elke volgende stap van die grootte). Daarnaast `cancelled` en `live`.",
+          "workday_entity": "Met een werkdag-sensor (Workday-integratie) slaan de spitsschema's (elke 30 min 06–09 of 16–19, elke 5 min in de spits) weekenden en feestdagen over."
         },
         "sections": {
           "defaults": {
             "name": "Standaardwaarden voor haltes",
             "data": {
               "default_schedule": "Vernieuwingsfrequentie",
+              "default_refresh_when_empty": "Verversen als vertrektijden leeg zijn",
               "default_radius": "Zone radius",
               "default_refresh_on_approach": "Vernieuwen als in zone",
               "default_approach_only": "Alleen vernieuwen bij naderen",
@@ -341,7 +362,8 @@
               "apply_existing": "Toepassen op bestaande haltes"
             },
             "data_description": {
-              "default_schedule": "Hoe vaak een halte zichzelf ververst, los van de zone. 'Nooit' = alleen de knop, de zone of je eigen automatisering.",
+              "default_schedule": "Hoe vaak een halte zichzelf ververst, los van de zone. 'Nooit' = alleen de knop, de zone of je eigen automatisering. 'Elke 5 min' de hele dag is 288 verzoeken per dag per halte: gebruik liever de zone of een spitsschema.",
+              "default_refresh_when_empty": "Ververs één keer als het laatste vertrek van een halte weg is (overdag), ook als er niemand in de buurt is. Uit: de vernieuwingsfrequentie is de grens ('Dagelijks' is één keer per dag, 'Nooit' is nooit).",
               "default_radius": "Straal rond de halte (meters) waarbinnen een persoon als 'in de zone' telt.",
               "default_refresh_on_approach": "Ververs zodra een gevolgd persoon de zone binnenkomt. Staat een halte in de thuiszone van Home Assistant, dan staat dit voor die halte uit.",
               "default_approach_only": "Na de eerste vernieuwing bij binnenkomst alleen verversen als iemand binnen de zone minstens 25 m dichterbij is gekomen (meer bij een onnauwkeurige GPS-positie).",
@@ -440,6 +462,9 @@
       },
       "line": {
         "name": "Lijn {line}"
+      },
+      "leave_home": {
+        "name": "Vertrek van huis"
       }
     },
     "button": {
@@ -487,6 +512,9 @@
     "number": {
       "proximity_radius": {
         "name": "Zone radius"
+      },
+      "walking_time": {
+        "name": "Looptijd vanaf huis"
       }
     },
     "switch": {
@@ -495,6 +523,9 @@
       },
       "approach_only": {
         "name": "Alleen vernieuwen bij naderen"
+      },
+      "refresh_when_empty": {
+        "name": "Verversen als vertrektijden leeg zijn"
       }
     },
     "binary_sensor": {
@@ -599,6 +630,17 @@
         "120_min": "120 min",
         "unlimited": "Onbeperkt"
       }
+    },
+    "profile": {
+      "options": {
+        "keep": "Huidige instellingen houden",
+        "default": "Algemene standaardwaarden (Configureren → Instellingen)",
+        "near_home": "Halte bij huis: verversen als je ernaartoe loopt",
+        "commute_morning": "Woon-werk, ochtend: elke 30 min 06–09 + als je ernaartoe loopt",
+        "commute_evening": "Woon-werk, avond: elke 30 min 16–19 + als je ernaartoe loopt",
+        "board": "Vertrekbord: elk uur en als het bord leeg raakt (06–22)",
+        "occasional": "Af en toe: alleen de knop Vernieuwen of je eigen automatisering"
+      }
     }
   },
   "exceptions": {
@@ -628,6 +670,15 @@
     },
     "explain_refresh_on_approach": {
       "message": "Aan: zodra een gevolgd persoon binnen de zone-radius van deze halte komt, worden de vertrektijden direct vernieuwd (daarna volgens de vernieuwingsfrequentie in zone). Staat de halte in de thuiszone van Home Assistant, dan staat dit standaard uit. Gevolgde personen stel je in via Configureren."
+    },
+    "explain_refresh_schedule": {
+      "message": "Hoe vaak deze halte zichzelf ververst, naast de zone en de knop Vernieuwen: {count} keer per dag. 'Nooit' = alleen de knop, de zone of je eigen automatisering."
+    },
+    "explain_refresh_schedule_heavy": {
+      "message": "Dit schema ververst {count} keer per dag. OVapi is een gratis dienst die vraagt de belasting laag te houden: gebruik liever de zone of een spitsschema."
+    },
+    "explain_refresh_when_empty": {
+      "message": "Aan: als het laatste vertrek van deze halte weg is, ververst de halte één keer (tussen {start}:00 en {end}:00). Uit: de vernieuwingsfrequentie is de grens, dus 'Dagelijks' is één keer per dag en 'Nooit' is nooit. Tijdens een zonebezoek ververst een lege halte altijd één keer."
     },
     "explain_approach_only": {
       "message": "Aan: de vernieuwingen in de zone (na de eerste bij binnenkomst) gebeuren alleen als iemand binnen de naderzone (de radius, minstens 300 m) minstens {meters} m dichterbij is gekomen sinds de vorige vernieuwing (meer als de GPS-positie onnauwkeuriger is). Bewegen buiten de zone telt nooit mee."

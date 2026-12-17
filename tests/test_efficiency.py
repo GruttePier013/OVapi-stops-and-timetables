@@ -1,6 +1,7 @@
 """0.9.2: minimum gap, refresh when empty, pruning, view cache, bundled checks, proximity filtering, minute updates."""
 from datetime import timedelta
 
+import pytest
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
@@ -38,12 +39,12 @@ async def test_automatic_refreshes_keep_a_minimum_gap(hass, aioclient_mock, monk
     assert aioclient_mock.call_count == n + 2
 
 
-async def test_refresh_once_when_last_bus_is_gone_during_the_day(hass, aioclient_mock, freezer, monkeypatch):
+async def test_refresh_once_when_last_bus_is_gone_during_a_visit(hass, aioclient_mock, freezer, monkeypatch):
     monkeypatch.setattr(coordinator_module, "DAY_START_HOUR", 0)
     monkeypatch.setattr(coordinator_module, "DAY_END_HOUR", 24)
     await _setup(hass, aioclient_mock)
     c = _coord(hass)
-    c.schedule = "hourly"  # a stop that refreshes on its own anyway
+    c._visit_start = dt_util.utcnow()  # someone is near the stop
     c._refresh_when_empty(dt_util.utcnow())
     assert c._had_departures is True
     n = aioclient_mock.call_count
@@ -51,9 +52,27 @@ async def test_refresh_once_when_last_bus_is_gone_during_the_day(hass, aioclient
     c._refresh_when_empty(dt_util.utcnow())
     await hass.async_block_till_done()
     assert aioclient_mock.call_count == n + 1
+    assert c.triggers[0]["trigger"] == "EMPT"
     c._refresh_when_empty(dt_util.utcnow())  # still empty: no loop
     await hass.async_block_till_done()
     assert aioclient_mock.call_count == n + 1
+
+
+@pytest.mark.parametrize("schedule", ["never", "daily", "hourly"])
+async def test_no_refresh_when_empty_outside_a_visit(hass, aioclient_mock, freezer, monkeypatch, schedule):
+    """The schedule the user chose is the limit: an empty board is no reason to refresh."""
+    monkeypatch.setattr(coordinator_module, "DAY_START_HOUR", 0)
+    monkeypatch.setattr(coordinator_module, "DAY_END_HOUR", 24)
+    await _setup(hass, aioclient_mock)
+    c = _coord(hass)
+    c.set_schedule(schedule)
+    c._refresh_when_empty(dt_util.utcnow())
+    n = aioclient_mock.call_count
+    freezer.tick(timedelta(hours=3))
+    c._refresh_when_empty(dt_util.utcnow())
+    await hass.async_block_till_done()
+    assert aioclient_mock.call_count == n
+    assert not any(t["trigger"] == "EMPT" for t in c.triggers)
 
 
 async def test_no_refresh_when_empty_at_night(hass, aioclient_mock, freezer, monkeypatch):
@@ -128,22 +147,7 @@ async def test_minute_updates_can_be_switched_off(hass, aioclient_mock, freezer)
     c._handle_tick(dt_util.utcnow())
     await hass.async_block_till_done()
     assert hass.states.get(entity_id).attributes["departures"][0]["minutes_until"] == before  # no rewrite
-    freezer.tick(timedelta(hours=3))  # buses gone: written again
+    freezer.tick(timedelta(minutes=50))  # buses gone (data not stale yet): written again
     c._handle_tick(dt_util.utcnow())
     await hass.async_block_till_done()
     assert hass.states.get(entity_id).state == "No departures"
-
-
-async def test_no_refresh_when_empty_with_schedule_never_and_nobody_near(hass, aioclient_mock, freezer, monkeypatch):
-    """Schedule 'never' and no visit: the last bus leaving must not make the stop poll OVapi."""
-    monkeypatch.setattr(coordinator_module, "DAY_START_HOUR", 0)
-    monkeypatch.setattr(coordinator_module, "DAY_END_HOUR", 24)
-    await _setup(hass, aioclient_mock)
-    c = _coord(hass)
-    assert c.schedule == "never"
-    c._refresh_when_empty(dt_util.utcnow())
-    n = aioclient_mock.call_count
-    freezer.tick(timedelta(hours=3))
-    c._refresh_when_empty(dt_util.utcnow())
-    await hass.async_block_till_done()
-    assert aioclient_mock.call_count == n

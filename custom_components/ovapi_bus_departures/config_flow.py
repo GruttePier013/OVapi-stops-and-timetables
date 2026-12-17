@@ -1,4 +1,4 @@
-"""Config- en optionsflow: haltes zoeken (NDOV-haltebestand), TPC-codes, bewerken, verwijderen."""
+"""Config and options flow: search stops (NDOV stop file), TPC codes, edit, remove."""
 from __future__ import annotations
 
 import asyncio
@@ -11,6 +11,7 @@ from homeassistant import config_entries
 from homeassistant.const import CONF_NAME
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import section
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector, translation
 from homeassistant.util import dt as dt_util
@@ -22,9 +23,11 @@ from .const import (
     CONF_API_MAX_ERRORS,
     CONF_API_SPACING,
     CONF_APPLY_EXISTING,
+    CONF_AREA,
     CONF_DEFAULT_APPROACH_ONLY,
     CONF_DEFAULT_RADIUS,
     CONF_DEFAULT_REFRESH_ON_ZONE,
+    CONF_DEFAULT_REFRESH_WHEN_EMPTY,
     CONF_DEFAULT_SCHEDULE,
     CONF_DEFAULT_ZONE_INTERVAL,
     CONF_DEFAULT_ZONE_STOP_AFTER,
@@ -44,12 +47,14 @@ from .const import (
     CONF_MODES,
     CONF_PERSONS,
     CONF_PLACE,
+    CONF_PROFILE,
     CONF_REFRESH_NDOV,
     CONF_SECTION_DEFAULTS,
     CONF_SECTION_PROTECTION,
     CONF_STALE_HOURS,
     CONF_STOPS,
     CONF_TPC_CODES,
+    CONF_WORKDAY_ENTITY,
     CONF_ZONE_COOLDOWN,
     DEFAULT_DELAY_EVENT_MIN,
     DEFAULT_LINE_SENSORS,
@@ -70,6 +75,7 @@ from .const import (
 )
 from .defaults import get_defaults, get_protection
 from .parser import clean_town, distance_m, parse_codes, parse_lines, sort_lines
+from .profiles import EDIT_STOP_PROFILES, NEW_STOP_PROFILES, PROFILE_DEFAULT, PROFILE_KEEP, profile_values
 from .schedules import SCHEDULES, ZONE_INTERVALS, ZONE_STOP_AFTER
 from .stops import get_stops, stop_key
 
@@ -94,7 +100,7 @@ def _search_schema() -> vol.Schema:
                 selector.LocationSelectorConfig(radius=True, icon="mdi:bus-stop")
             ),
             # 2. Below that an optional address or coordinates (these take precedence over the pin).
-            # 3. Welke vervoerstypen (standaard alleen bus)
+            # 3. Which transport types (bus only by default)
             vol.Optional(CONF_MODES, default=DEFAULT_MODES): _select(
                 [{"label": label, "value": mode} for mode, label in MODE_LABELS.items()], multiple=True
             ),
@@ -128,6 +134,9 @@ def _defaults_fields(values: dict[str, Any]) -> dict[Any, Any]:
         vol.Required(CONF_DEFAULT_SCHEDULE, default=d[CONF_DEFAULT_SCHEDULE]): _translated_select(
             list(SCHEDULES), "refresh_schedule"
         ),
+        vol.Required(
+            CONF_DEFAULT_REFRESH_WHEN_EMPTY, default=d[CONF_DEFAULT_REFRESH_WHEN_EMPTY]
+        ): selector.BooleanSelector(),
         vol.Required(CONF_DEFAULT_RADIUS, default=d[CONF_DEFAULT_RADIUS]): selector.NumberSelector(
             selector.NumberSelectorConfig(
                 min=MIN_RADIUS, max=MAX_RADIUS, step=50, unit_of_measurement="m", mode=selector.NumberSelectorMode.BOX
@@ -169,6 +178,7 @@ def _protection_fields(values: dict[str, Any]) -> dict[Any, Any]:
 def _clean_defaults(values: dict[str, Any]) -> dict[str, Any]:
     keys = (
         CONF_DEFAULT_SCHEDULE,
+        CONF_DEFAULT_REFRESH_WHEN_EMPTY,
         CONF_DEFAULT_RADIUS,
         CONF_DEFAULT_REFRESH_ON_ZONE,
         CONF_DEFAULT_APPROACH_ONLY,
@@ -470,7 +480,7 @@ class StopFlowMixin(_FlowBase):
         """Separate step after the stop choice: heading in the name, stale-data timeout and the NDOV file."""
         if user_input is not None:
             if user_input.get(CONF_REFRESH_NDOV):
-                # Terug naar stap 1: haltebestand opnieuw downloaden, uitpakken en dezelfde zone opnieuw doorzoeken.
+                # Back to step 1: download and unpack the stop file again and search the same zone again.
                 self._force_download = True
                 return await self.async_step_download()
             self._stale_hours = int(user_input.get(CONF_STALE_HOURS, DEFAULT_STALE_HOURS))
@@ -481,7 +491,7 @@ class StopFlowMixin(_FlowBase):
             names = [p["default_name"] for p in self._queue]
             for n, pending in enumerate(self._queue, start=1):
                 if names.count(pending["default_name"]) > 1:
-                    # zelfde naam (bijv. beide richtingen): onderscheid op windrichting, anders op volgnummer
+                    # same name (e.g. both directions): tell them apart by compass direction, otherwise by number
                     suffix = pending.get("compass") or str(n)
                     pending["default_name"] = f"{pending['default_name']} ({suffix})"
             return await self.async_step_stop_details()
@@ -540,6 +550,10 @@ class StopFlowMixin(_FlowBase):
             for key in ("stop_code", "distance_m", "lat", "lon"):
                 if pending.get(key) is not None:
                     stop[key] = pending[key]
+            if (profile := user_input.get(CONF_PROFILE, PROFILE_DEFAULT)) != PROFILE_DEFAULT:
+                stop[CONF_PROFILE] = profile
+            if area := user_input.get(CONF_AREA):
+                stop[CONF_AREA] = area
             self._done.append(stop)
             self._queue.pop(0)
             if self._queue:
@@ -552,17 +566,21 @@ class StopFlowMixin(_FlowBase):
             )
         fields[vol.Optional(CONF_EXTRA_LINES, default="")] = str
         fields[vol.Optional(CONF_DESTINATIONS, default="")] = str
+        fields[vol.Required(CONF_PROFILE, default=PROFILE_DEFAULT)] = _translated_select(NEW_STOP_PROFILES, "profile")
+        fields[vol.Optional(CONF_AREA)] = selector.AreaSelector()
         total = len(self._done) + len(self._queue)
         progress = ""
         if total > 1:
-            progress = f"Richting {len(self._done) + 1} van {total}"
+            dutch = (self.hass.config.language or "").lower().startswith("nl")
+            template = "Richting {n} van {total}" if dutch else "Direction {n} of {total}"
+            progress = template.format(n=len(self._done) + 1, total=total)
         return self.async_show_form(  # type: ignore[attr-defined]
             step_id="stop_details",
             data_schema=vol.Schema(fields),
             description_placeholders={"progress": progress, "direction": _md(pending.get("preview") or "-")},
         )
 
-    # ------------------------------------------------------------ handmatig TPC-codes
+    # ------------------------------------------------------------ TPC codes by hand
     async def async_step_manual(self, user_input: dict[str, Any] | None = None):
         errors: dict[str, str] = {}
         if user_input is not None:
@@ -609,7 +627,7 @@ def _marker_override(current: dict[str, Any], user_input: dict[str, Any]) -> dic
 
 
 class EditStopsMixin(StopFlowMixin):
-    """Bestaande haltes bewerken: naam, TPC-codes, lijnen en bestemmingen (opties en herconfiguratie)."""
+    """Edit existing stops: name, TPC codes, lines, destinations, profile and area (options and reconfigure)."""
 
     _edit_key: str
 
@@ -617,6 +635,9 @@ class EditStopsMixin(StopFlowMixin):
         raise NotImplementedError
 
     def _save_stops(self, stops: list[dict[str, Any]]):  # pragma: no cover - overridden
+        raise NotImplementedError
+
+    def _options_for_profiles(self) -> dict[str, Any]:  # pragma: no cover - overridden
         raise NotImplementedError
 
     async def async_step_edit_stop(self, user_input: dict[str, Any] | None = None):
@@ -650,6 +671,10 @@ class EditStopsMixin(StopFlowMixin):
                 if any(v is None for v in infos.values()):
                     errors["base"] = "tpc_not_found"
                 else:
+                    values = profile_values(self._options_for_profiles(), user_input.get(CONF_PROFILE, PROFILE_KEEP))
+                    if values is not None:  # the stop's entities exist: set them now, the reload restores them
+                        await _async_apply_stop_settings(self.hass, [current], values)
+                    _set_device_area(self.hass, self._edit_key, user_input.get(CONF_AREA))
                     updated = {
                         **current,
                         "marker": _marker_override(current, user_input),
@@ -677,13 +702,65 @@ class EditStopsMixin(StopFlowMixin):
                 vol.Optional(CONF_MARKER, default={"latitude": shown["lat"], "longitude": shown["lon"]})
             ] = selector.LocationSelector(selector.LocationSelectorConfig(radius=False, icon="mdi:bus-stop"))
             fields[vol.Optional(CONF_MARKER_RESET, default=False)] = bool
+        fields[vol.Required(CONF_PROFILE, default=PROFILE_KEEP)] = _translated_select(EDIT_STOP_PROFILES, "profile")
+        area = _device_area(self.hass, self._edit_key)
+        fields[vol.Optional(CONF_AREA, description={"suggested_value": area} if area else None)] = selector.AreaSelector()
         return self.async_show_form(step_id="edit_details", data_schema=vol.Schema(fields), errors=errors)
 
-    # ------------------------------------------------------------ verwijderen
+    # ------------------------------------------------------------ remove
+
+
+async def _async_apply_stop_settings(
+    hass: Any, stops: list[dict[str, Any]], d: dict[str, Any], *, radius: bool = False
+) -> None:
+    """Set the settings entities of these stops (defaults or a profile) through their services."""
+    ent_reg = er.async_get(hass)
+    on = d[CONF_DEFAULT_REFRESH_ON_ZONE]
+    actions: list[tuple[str, str, str, dict[str, Any]]] = [
+        ("select", "refresh_schedule", "select_option", {"option": d[CONF_DEFAULT_SCHEDULE]}),
+        ("select", "zone_refresh", "select_option", {"option": d[CONF_DEFAULT_ZONE_INTERVAL]}),
+        ("select", "zone_stop_after", "select_option", {"option": d[CONF_DEFAULT_ZONE_STOP_AFTER]}),
+        ("switch", "refresh_on_approach", "turn_on" if on else "turn_off", {}),
+        ("switch", "approach_only", "turn_on" if d[CONF_DEFAULT_APPROACH_ONLY] else "turn_off", {}),
+        ("switch", "refresh_when_empty", "turn_on" if d[CONF_DEFAULT_REFRESH_WHEN_EMPTY] else "turn_off", {}),
+    ]
+    if radius:  # a profile leaves the radius of a stop alone
+        actions.append(("number", "proximity_radius", "set_value", {"value": d[CONF_DEFAULT_RADIUS]}))
+    for stop in stops:
+        for platform, key, service, data in actions:
+            entity_id = ent_reg.async_get_entity_id(platform, DOMAIN, f"{stop_key(stop)}_{key}")
+            if not entity_id:
+                continue
+            try:
+                await hass.services.async_call(platform, service, {"entity_id": entity_id, **data}, blocking=True)
+            except Exception:  # noqa: BLE001
+                _LOGGER.debug("Applying the setting to %s failed", entity_id, exc_info=True)
+
+
+def _stop_device(hass: Any, key: str) -> dr.DeviceEntry | None:
+    registry = dr.async_get(hass)
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        for device in dr.async_entries_for_config_entry(registry, entry.entry_id):
+            if (DOMAIN, key) in device.identifiers:
+                return device
+    return None
+
+
+def _device_area(hass: Any, key: str) -> str | None:
+    device = _stop_device(hass, key)
+    return device.area_id if device else None
+
+
+def _set_device_area(hass: Any, key: str, area_id: str | None) -> None:
+    """Editing a stop: move its device to the chosen area (an empty field leaves the area as it is)."""
+    device = _stop_device(hass, key)
+    if device is not None and area_id and device.area_id != area_id:
+        dr.async_get(hass).async_update_device(device.id, area_id=area_id)
 
 
 class DutchBusConfigFlow(EditStopsMixin, StopFlowMixin, config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
+    MINOR_VERSION = 2  # 1.2: line sensors are off by default for new entries
     ask_stale_hours = True  # only on first install; afterwards via Configure → Settings
 
     _defaults: dict[str, Any] = {}  # noqa: RUF012
@@ -710,9 +787,12 @@ class DutchBusConfigFlow(EditStopsMixin, StopFlowMixin, config_entries.ConfigFlo
             },
         )
 
-    # ------------------------------------------------------------ herconfiguratie (Opnieuw configureren)
+    # ------------------------------------------------------------ reconfigure
     def _stops(self) -> list[dict[str, Any]]:
         return get_stops(self._get_reconfigure_entry())
+
+    def _options_for_profiles(self) -> dict[str, Any]:
+        return dict(self._get_reconfigure_entry().options)
 
     def _save_stops(self, stops: list[dict[str, Any]]):
         entry = self._get_reconfigure_entry()
@@ -732,6 +812,9 @@ class DutchBusConfigFlow(EditStopsMixin, StopFlowMixin, config_entries.ConfigFlo
 class DutchBusOptionsFlow(EditStopsMixin, StopFlowMixin, config_entries.OptionsFlow):
     def _stops(self) -> list[dict[str, Any]]:
         return get_stops(self.config_entry)
+
+    def _options_for_profiles(self) -> dict[str, Any]:
+        return dict(self.config_entry.options)
 
     def _save_stops(self, stops: list[dict[str, Any]]):
         return self._save(**{CONF_STOPS: stops})
@@ -778,6 +861,10 @@ class DutchBusOptionsFlow(EditStopsMixin, StopFlowMixin, config_entries.OptionsF
                 vol.Optional(CONF_PERSONS, default=opts.get(CONF_PERSONS, [])): selector.EntitySelector(
                     selector.EntitySelectorConfig(domain=["person", "device_tracker"], multiple=True)
                 ),
+                vol.Optional(
+                    CONF_WORKDAY_ENTITY,
+                    description={"suggested_value": opts.get(CONF_WORKDAY_ENTITY)},
+                ): selector.EntitySelector(selector.EntitySelectorConfig(domain="binary_sensor")),
                 vol.Required(
                     CONF_ZONE_COOLDOWN, default=opts.get(CONF_ZONE_COOLDOWN, DEFAULT_ZONE_COOLDOWN)
                 ): selector.NumberSelector(
@@ -813,27 +900,7 @@ class DutchBusOptionsFlow(EditStopsMixin, StopFlowMixin, config_entries.OptionsF
 
     async def _async_apply_defaults_to_existing(self, d: dict[str, Any]) -> None:
         """Apply the defaults to the existing stops (via the services of their entities)."""
-        ent_reg = er.async_get(self.hass)
-        on = d[CONF_DEFAULT_REFRESH_ON_ZONE]
-        actions: tuple[tuple[str, str, str, dict[str, Any]], ...] = (
-            ("select", "refresh_schedule", "select_option", {"option": d[CONF_DEFAULT_SCHEDULE]}),
-            ("select", "zone_refresh", "select_option", {"option": d[CONF_DEFAULT_ZONE_INTERVAL]}),
-            ("select", "zone_stop_after", "select_option", {"option": d[CONF_DEFAULT_ZONE_STOP_AFTER]}),
-            ("number", "proximity_radius", "set_value", {"value": d[CONF_DEFAULT_RADIUS]}),
-            ("switch", "refresh_on_approach", "turn_on" if on else "turn_off", {}),
-            ("switch", "approach_only", "turn_on" if d[CONF_DEFAULT_APPROACH_ONLY] else "turn_off", {}),
-        )
-        for stop in self._stops():
-            for platform, key, service, data in actions:
-                entity_id = ent_reg.async_get_entity_id(platform, DOMAIN, f"{stop_key(stop)}_{key}")
-                if not entity_id:
-                    continue
-                try:
-                    await self.hass.services.async_call(
-                        platform, service, {"entity_id": entity_id, **data}, blocking=True
-                    )
-                except Exception:  # noqa: BLE001
-                    _LOGGER.debug("Applying the default to %s failed", entity_id, exc_info=True)
+        await _async_apply_stop_settings(self.hass, self._stops(), d, radius=True)
 
     async def async_step_settings(self, user_input: dict[str, Any] | None = None):
         opts = dict(self.config_entry.options)
@@ -850,6 +917,7 @@ class DutchBusOptionsFlow(EditStopsMixin, StopFlowMixin, config_entries.OptionsF
                 **{
                     CONF_PERSONS: list(user_input.get(CONF_PERSONS, [])),
                     CONF_ZONE_COOLDOWN: int(user_input.get(CONF_ZONE_COOLDOWN, DEFAULT_ZONE_COOLDOWN)),
+                    CONF_WORKDAY_ENTITY: user_input.get(CONF_WORKDAY_ENTITY) or None,
                     CONF_MAP_LOGO: bool(user_input.get(CONF_MAP_LOGO, True)),
                     CONF_MINUTE_UPDATES: bool(user_input.get(CONF_MINUTE_UPDATES, True)),
                     CONF_LIVE_ONLY: bool(user_input.get(CONF_LIVE_ONLY, False)),

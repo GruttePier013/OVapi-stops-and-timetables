@@ -26,7 +26,7 @@ from urllib.parse import urljoin, urlparse
 from .parser import distance_m
 
 LISTING_URLS = ("https://data.ndovloket.nl/haltes/", "http://data.ndovloket.nl/haltes/")
-INDEX_VERSION = 2  # 2: bevat ook tram, metro en veerboot (kolom 9 = vervoerstypen)
+INDEX_VERSION = 2  # 2: also has tram, metro and ferry (column 9 = transport types)
 MODES = ("bus", "tram", "metro", "boat")
 CHUNK = 1 << 18
 MAX_UNPACKED_BYTES = 2 * 1024**3  # the real file unpacks to ~300 MB; refuse a gzip bomb

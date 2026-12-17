@@ -17,6 +17,19 @@ DEFAULTS: dict[str, str] = {
         "right away (then at the refresh frequency in zone). If the stop is inside the Home Assistant home zone "
         "this is off by default. Followed persons are set under Configure."
     ),
+    "explain_refresh_schedule": (
+        "How often this stop refreshes by itself, besides the zone and the Refresh button: {count} times a day. "
+        "'Never' = only the button, the zone or your own automation."
+    ),
+    "explain_refresh_schedule_heavy": (
+        "This schedule refreshes {count} times a day. OVapi is a free service that asks to keep the load low: "
+        "use the zone or a rush-hour schedule when you can."
+    ),
+    "explain_refresh_when_empty": (
+        "On: when the last departure of this stop is gone, the stop refreshes once (between {start}:00 and "
+        "{end}:00). Off: the refresh frequency is the limit, so 'Daily' is once a day and 'Never' is never. "
+        "During a zone visit an empty stop always refreshes once."
+    ),
     "explain_approach_only": (
         "On: refreshes in the zone (after the first one on entry) only happen when someone inside the approach "
         "zone (the radius, at least 300 m) got at least {meters} m closer since the previous refresh (more if their GPS fix is less accurate). "

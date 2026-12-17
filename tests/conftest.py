@@ -56,3 +56,10 @@ def _no_departure_refresh(monkeypatch):
     """The departure-aware refresh would add refreshes to tests that count them; it has its own tests."""
     from custom_components.ovapi_bus_departures import coordinator  # noqa: PLC0415
     monkeypatch.setattr(coordinator, "DEPARTURE_REFRESH_LEAD_S", 10**7)
+
+
+@pytest.fixture(autouse=True)
+def _no_schedule_spread(monkeypatch):
+    """Scheduled refreshes start at the clock time in the tests; the spread has its own test."""
+    from custom_components.ovapi_bus_departures import coordinator  # noqa: PLC0415
+    monkeypatch.setattr(coordinator, "SCHEDULE_SPREAD_S", 0)

@@ -306,7 +306,8 @@ async def test_triggers_survive_a_reload(hass, aioclient_mock, monkeypatch, free
     assert await hass.config_entries.async_reload(e.entry_id)
     await hass.async_block_till_done()
     c2 = e.runtime_data.coordinators[CODE]
-    assert [t["trigger"] for t in c2.triggers][:3] == ["STRT", "BTN", "STRT"]
+    # restored from disk; schedule 'never': the reload itself does not refresh the stop
+    assert [t["trigger"] for t in c2.triggers][:3] == ["BTN", "STRT"]
 
 
 # ---------------------------------------------------------------- departure-aware refresh (TDEP)
@@ -376,3 +377,76 @@ async def test_no_departure_refresh_on_entry_only_after_the_window_or_after_leav
     _fix(hass, 52.0900)  # gone: the planned refresh is cancelled
     await hass.async_block_till_done()
     assert c.departure_refresh_at is None
+
+
+# ---------------------------------------------------------------- switch 'Refresh when departures are empty'
+async def _empty_board(hass, freezer, c):
+    """Let every departure leave (the fixture's last one is at 14:20) and run the empty check."""
+    from datetime import timedelta  # noqa: PLC0415
+
+    from homeassistant.util import dt as dt_util  # noqa: PLC0415
+
+    c._refresh_when_empty(dt_util.utcnow())
+    assert c._had_departures
+    freezer.tick(timedelta(hours=1))  # 15:00, still daytime
+    c._refresh_when_empty(dt_util.utcnow())
+    await hass.async_block_till_done()
+
+
+async def test_refresh_when_empty_is_off_by_default_and_respects_the_schedule(
+    hass, aioclient_mock, freezer, monkeypatch
+):
+    monkeypatch.setattr(coord_mod, "DAY_START_HOUR", 6)  # the real daytime window (conftest turns it off)
+    monkeypatch.setattr(coord_mod, "DAY_END_HOUR", 22)
+    e, c = await _fresh_setup(hass, aioclient_mock)
+    sw = eid(hass, "switch", "refresh_when_empty")
+    st = hass.states.get(sw)
+    assert st.state == "off" and "explanation" in st.attributes and not c.refresh_when_empty
+    await hass.services.async_call(
+        "select", "select_option", {"entity_id": eid(hass, "select", "refresh_schedule"), "option": "daily"},
+        blocking=True,
+    )
+    n = aioclient_mock.call_count
+    await _empty_board(hass, freezer, c)
+    assert aioclient_mock.call_count == n  # 'Daily' stays once a day
+    diag = await async_get_config_entry_diagnostics(hass, e)
+    assert diag["stops"][CODE]["settings"]["refresh_when_empty"] is False
+
+
+async def test_refresh_when_empty_switch_on_refreshes_once_outside_a_visit(
+    hass, aioclient_mock, freezer, monkeypatch
+):
+    monkeypatch.setattr(coord_mod, "DAY_START_HOUR", 6)  # the real daytime window (conftest turns it off)
+    monkeypatch.setattr(coord_mod, "DAY_END_HOUR", 22)
+    _, c = await _fresh_setup(hass, aioclient_mock)
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": eid(hass, "switch", "refresh_when_empty")}, blocking=True
+    )
+    assert c.refresh_when_empty and not c.nearby
+    n = aioclient_mock.call_count
+    await _empty_board(hass, freezer, c)
+    assert aioclient_mock.call_count == n + 1 and c.triggers[0]["trigger"] == "EMPT"
+    from homeassistant.util import dt as dt_util  # noqa: PLC0415
+
+    c._refresh_when_empty(dt_util.utcnow())  # still empty after the refresh: no loop
+    await hass.async_block_till_done()
+    assert aioclient_mock.call_count == n + 1
+
+
+async def test_refresh_when_empty_default_and_apply_to_existing(hass, aioclient_mock):
+    from homeassistant.data_entry_flow import FlowResultType  # noqa: PLC0415
+
+    from .test_integration import settings_input  # noqa: PLC0415
+
+    e, c = await _fresh_setup(hass, aioclient_mock, default_refresh_when_empty=True)
+    sw = eid(hass, "switch", "refresh_when_empty")
+    assert hass.states.get(sw).state == "on" and c.refresh_when_empty  # the general default for new stops
+    r = await hass.config_entries.options.async_init(e.entry_id)
+    r = await hass.config_entries.options.async_configure(r["flow_id"], {"next_step_id": "settings"})
+    r = await hass.config_entries.options.async_configure(
+        r["flow_id"], settings_input(defaults={"default_refresh_when_empty": False, "apply_existing": True})
+    )
+    assert r["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert e.options["default_refresh_when_empty"] is False
+    assert hass.states.get(eid(hass, "switch", "refresh_when_empty")).state == "off" and not c.refresh_when_empty

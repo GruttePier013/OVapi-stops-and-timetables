@@ -1,11 +1,12 @@
 """Per-halte coordinator."""
 from __future__ import annotations
 
+import hashlib
 import logging
 import time
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -29,6 +30,7 @@ from .const import (
     CONF_LIVE_ONLY,
     CONF_MAX_ERRORS,
     CONF_STALE_HOURS,
+    CONF_WORKDAY_ENTITY,
     CONF_ZONE_COOLDOWN,
     DAY_END_HOUR,
     DAY_START_HOUR,
@@ -42,6 +44,7 @@ from .const import (
     GRACE_SECONDS,
     MANUAL_MIN_GAP,
     MIN_APPROACH_REFRESH_GAP,
+    SCHEDULE_SPREAD_S,
     STOP_BACKOFF_BASE,
     STOP_BACKOFF_MAX,
     TRIG_AUTO,
@@ -60,6 +63,7 @@ from .defaults import get_protection
 from .health import StopHealth, TriggerLog
 from .parser import (
     build_view,
+    cancelled_view,
     count_passes,
     dedupe_departures,
     describe_tpc,
@@ -73,6 +77,7 @@ from .schedules import (
     DEFAULT_ZONE_INTERVAL,
     DEFAULT_ZONE_STOP_AFTER,
     SCHEDULES,
+    WORKDAY_SCHEDULES,
     ZONE_INTERVALS,
     ZONE_STOP_AFTER,
 )
@@ -87,6 +92,7 @@ class DutchBusData:
     api: DutchBusApi
     coordinators: dict[str, StopCoordinator]
     tracker: Any = None  # ProximityTracker
+    options: dict[str, Any] = field(default_factory=dict)  # options the entry was set up with (live changes)
 
 
 type DutchBusConfigEntry = ConfigEntry[DutchBusData]
@@ -123,10 +129,11 @@ class StopCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.lines: list[str] = stop["lines"]
         self.schedule = DEFAULT_SCHEDULE
         self._unsub_schedule: list[CALLBACK_TYPE] = []
+        self._unsub_spread: CALLBACK_TYPE | None = None  # a scheduled refresh waiting for its spread offset
         self._live_location: tuple[float, float] | None = None
         # proximity (set by the tracker and the entities)
         self.proximity_radius: int = DEFAULT_PROXIMITY_RADIUS
-        self.refresh_on_approach: bool = True  # master switch 'Vernieuwen als in zone'
+        self.refresh_on_approach: bool = True  # master switch 'Refresh when in zone'
         self.approach_only: bool = True
         self.zone_interval_min: float | None = ZONE_INTERVALS[DEFAULT_ZONE_INTERVAL]  # None = on entry only
         self.zone_stop_after_min: int | None = ZONE_STOP_AFTER[DEFAULT_ZONE_STOP_AFTER]  # None = unlimited
@@ -142,6 +149,8 @@ class StopCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.approach_until: dict[str, datetime] = {}
         # persons inside the approach zone who got closer since the last interval refresh
         self.approach_pending: set[str] = set()
+        self.refresh_when_empty = False  # switch per stop; off by default for new stops
+        self.walking_time_min = 0  # walking time from home (number entity); 0 = not walked to from home
         # refresh triggers (newest first) and the trigger of the last refresh that brought data
         self.trigger_log = trigger_log
         self.triggers: deque[dict[str, str]] = deque(
@@ -186,8 +195,16 @@ class StopCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         ir.async_delete_issue(hass, DOMAIN, issue_id(self.key))  # fresh state after a reload
 
+    @callback
+    def apply_options(self, options: dict[str, Any]) -> None:
+        """Settings from Configure that apply without a reload (the rest is read when it is used)."""
+        self.zone_cooldown_min = int(options.get(CONF_ZONE_COOLDOWN, DEFAULT_ZONE_COOLDOWN))
+        self.max_errors = get_protection(options)[CONF_MAX_ERRORS]
+        self._view_cache = None
+        self.async_update_listeners()  # live only, stale hours, map logo: show the new state now
+
     # ---- refresh entry points
-    async def async_auto_refresh(self, trigger: str = TRIG_AUTO) -> None:
+    async def async_auto_refresh(self, trigger: str = TRIG_AUTO) -> str:
         """Automatic refresh (schedule, zone): honours pause, backoff, the API circuit breaker and rate limit."""
         now = time.monotonic()
         skip = (
@@ -205,11 +222,11 @@ class StopCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         if skip:
             self._record_trigger(trigger, skip)
-            return
+            return skip
         self._auto = True
-        await self._async_run_refresh(trigger)
+        return await self._async_run_refresh(trigger)
 
-    async def async_manual_refresh(self, trigger: str = TRIG_MANUAL) -> None:
+    async def async_manual_refresh(self, trigger: str = TRIG_MANUAL) -> str:
         """Manual refresh (button, action): bypasses pause, backoff and pacing; success resumes a paused stop.
 
         It does not bypass an OVapi rate limit (HTTP 429): until its ``Retry-After`` has passed nothing is sent.
@@ -217,17 +234,20 @@ class StopCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         A short minimum gap protects OVapi (and the stop) against automations that call this in a loop,
         for example one triggered by the state change that a refresh itself causes.
         """
+        if self.api.rate_limited:  # nothing is sent until OVapi's Retry-After has passed
+            self._record_trigger(trigger, "rate")
+            return "rate"
         if time.monotonic() - self.last_fetch_monotonic < MANUAL_MIN_GAP:
             self._record_trigger(trigger, "gap")
-            return
+            return "gap"
         self._auto = False
-        await self._async_run_refresh(trigger)
+        return await self._async_run_refresh(trigger)
 
-    async def _async_run_refresh(self, trigger: str) -> None:
-        """One refresh at a time per stop; the outcome is recorded with its trigger."""
+    async def _async_run_refresh(self, trigger: str) -> str:
+        """One refresh at a time per stop; the outcome is recorded with its trigger and returned."""
         if self._refreshing:
             self._record_trigger(trigger, "busy")
-            return
+            return "busy"
         self._refreshing = True
         try:
             await self.async_refresh()
@@ -240,6 +260,7 @@ class StopCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.last_fetch_trigger = trigger
         self._schedule_departure_refresh()  # new departure times: plan again (before the sensors are written)
         self._record_trigger(trigger, result)
+        return result
 
     def _start_auto_refresh(self, trigger: str) -> None:
         """Run an automatic refresh in the background; it is cancelled when the entry unloads."""
@@ -481,10 +502,12 @@ class StopCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._view_cache = None
 
     def _refresh_when_empty(self, now: datetime) -> None:
-        """When the last bus is gone, refresh once (daytime only) instead of waiting for the next schedule.
+        """When the last bus is gone, refresh once (daytime only).
 
-        Only for a stop that refreshes on its own anyway (a schedule other than 'never') or during a visit:
-        with schedule 'never' and nobody near, the stop must not poll OVapi behind the user's back.
+        Only when the stop's switch 'Refresh when departures are empty' is on (off by default for new stops),
+        or during a zone visit (someone near the stop, within the visit window). Otherwise the refresh schedule
+        the user chose is the limit: 'daily' means once a day and 'never' means never, even when the board
+        runs empty.
         """
         if not self.data:
             return
@@ -492,7 +515,8 @@ class StopCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._had_departures = True
         elif self._had_departures:
             self._had_departures = False  # once per transition, so an empty answer cannot cause a loop
-            in_use = self.schedule != "never" or self._visit_start is not None
+            visiting = self._visit_start is not None and not self._window_expired
+            in_use = self.refresh_when_empty or visiting
             if in_use and DAY_START_HOUR <= dt_util.as_local(now).hour < DAY_END_HOUR:
                 self._start_auto_refresh(TRIG_EMPTY)
 
@@ -503,18 +527,44 @@ class StopCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.schedule = key if key in SCHEDULES else DEFAULT_SCHEDULE
         for hours, minutes in SCHEDULES[self.schedule] or []:
             self._unsub_schedule.append(
-                async_track_time_change(
-                    self.hass, self._async_scheduled_refresh, hour=hours, minute=minutes, second=0
-                )
+                async_track_time_change(self.hass, self._async_schedule_due, hour=hours, minute=minutes, second=0)
             )
+
+    @property
+    def schedule_spread_s(self) -> int:
+        """Fixed offset of this installation's scheduled refreshes (0..SCHEDULE_SPREAD_S seconds)."""
+        digest = hashlib.sha256(self.entry.entry_id.encode()).digest()
+        return int.from_bytes(digest[:4], "big") % (SCHEDULE_SPREAD_S + 1)
+
+    async def _async_schedule_due(self, now: datetime) -> None:
+        spread = self.schedule_spread_s
+        if not spread:
+            await self._async_scheduled_refresh(now)
+            return
+        self._cancel("_unsub_spread")
+        self._unsub_spread = async_call_later(self.hass, spread, self._async_spread_done)
+
+    async def _async_spread_done(self, now: datetime) -> None:
+        self._unsub_spread = None
+        await self._async_scheduled_refresh(now)
 
     def _cancel_schedule(self) -> None:
         for unsub in self._unsub_schedule:
             unsub()
         self._unsub_schedule = []
+        self._cancel("_unsub_spread")
 
     async def _async_scheduled_refresh(self, _now: datetime) -> None:
+        if self.schedule in WORKDAY_SCHEDULES and not self._is_workday():
+            self._record_trigger(TRIG_SCHEDULE, "wday")  # a rush-hour schedule on a day off
+            return
         await self.async_auto_refresh(TRIG_SCHEDULE)
+
+    def _is_workday(self) -> bool:
+        """The workday sensor chosen in Settings; without one (or when it is unknown) every day counts."""
+        entity_id = self.entry.options.get(CONF_WORKDAY_ENTITY)
+        state = self.hass.states.get(entity_id) if entity_id else None
+        return state is None or state.state != "off"
 
     async def async_shutdown(self) -> None:
         self._cancel_schedule()
@@ -576,7 +626,14 @@ class StopCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             tracked[ident] = {"cancelled": cur["cancelled"], "live": cur["live"], "baseline": baseline}
         self._journeys = tracked  # journeys that are gone are dropped here, so this never grows
         for event_type, cur in events:
-            attrs = {k: cur[k] for k in ("line", "destination", "planned", "time", "delay_min", "minutes_until", "status")}
+            attrs = {
+                k: cur[k]
+                for k in (
+                    "line", "destination", "planned", "time", "delay_min", "minutes_until", "status",
+                    "journey_id", "transport_type", "reason", "advice", "tpc",
+                )
+            }
+            attrs["stop"] = self.stop["name"]
             for cb in list(self._event_listeners):
                 try:
                     cb(event_type, attrs)
@@ -705,6 +762,14 @@ class StopCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         result = build_view(self.data["departures"], current, self.lines, None, GRACE_SECONDS, self.destinations)
         self._view_cache = (minute, self.data, result)
         return result
+
+    def cancelled(self, now: datetime | None = None) -> list[dict[str, Any]]:
+        """Upcoming cancelled departures of this stop, with the operator's reason (not in ``view``)."""
+        if not self.data:
+            return []
+        return cancelled_view(
+            self.data["departures"], now or dt_util.now(), self.lines, GRACE_SECONDS, self.destinations
+        )
 
     def state_view(self, now: datetime | None = None) -> list[dict[str, Any]]:
         """Departures that determine the states: all of them, or only those with a live vehicle (option)."""

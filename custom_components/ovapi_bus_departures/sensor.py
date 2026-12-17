@@ -11,6 +11,7 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import MATCH_ALL, EntityCategory, UnitOfLength
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -18,6 +19,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
 from .const import (
+    CONF_AREA,
     CONF_LINE_SENSORS,
     CONF_MAP_LOGO,
     CONF_MINUTE_UPDATES,
@@ -25,6 +27,7 @@ from .const import (
     DOMAIN,
     ENTITY_ID_PREFIX,
     ID_SUFFIX,
+    INTEGRATION_VERSION,
     OVAPI_BASE,
     STATIC_URL,
 )
@@ -49,6 +52,7 @@ async def async_setup_entry(
             Departures(c),
             Lines(c),
             NearbyPersons(c),
+            LeaveHome(c),
             DistanceToPerson(c),
             FetchedCount(c),
             LastUpdate(c),
@@ -100,7 +104,7 @@ class DutchBusEntity(CoordinatorEntity[StopCoordinator]):
     def __init__(self, coordinator: StopCoordinator, key: str) -> None:
         super().__init__(coordinator)
         self._attr_translation_key = key  # for the translated options of e.g. the select
-        # unique_id-formaat ongewijzigd t.o.v. 0.1.x
+        # unique_id format unchanged since 0.1.x
         self._attr_unique_id = f"{coordinator.key}_{key}"
         platform = type(self).__module__.rsplit(".", 1)[-1]  # module names equal the platform domains
         suffix = ID_SUFFIX.get(key, key)  # line sensors: line_<number>
@@ -115,12 +119,17 @@ class DutchBusEntity(CoordinatorEntity[StopCoordinator]):
             if loc
             else f"{OVAPI_BASE}/tpc/{','.join(coordinator.tpc_codes)}"
         )
+        # the area chosen when the stop was added; only used when the device is created
+        area_id = coordinator.stop.get(CONF_AREA)
+        area = ar.async_get(coordinator.hass).async_get_area(area_id) if area_id else None
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, coordinator.key)},
             name=coordinator.stop["name"],
-            manufacturer="OVapi en NDOV",
+            manufacturer="OVapi and NDOV",
             model="OVapi bus departures",
+            sw_version=INTEGRATION_VERSION,
             configuration_url=url,
+            **({"suggested_area": area.name} if area else {}),
         )
 
 
@@ -203,6 +212,49 @@ class NextDeparture(MinuteTickerMixin, DutchBusEntity, SensorEntity):
         }
 
 
+class LeaveHome(MinuteTickerMixin, DutchBusEntity, SensorEntity):
+    """When to leave home for the first departure you can still catch on foot (walking time per stop)."""
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_icon = "mdi:walk"
+
+    def __init__(self, coordinator: StopCoordinator) -> None:
+        super().__init__(coordinator, "leave_home")
+
+    def _catchable(self) -> tuple[dict[str, Any], float] | None:
+        walk = self.coordinator.walking_time_min
+        if not walk or self.coordinator.is_stale():
+            return None
+        now = dt_util.utcnow().timestamp()
+        for d in self.coordinator.state_view():
+            leave = d["exp"] - walk * 60
+            if leave >= now - 30:  # still catchable (a few seconds of grace, like the departure list)
+                return d, leave
+        return None
+
+    @property
+    def native_value(self) -> datetime | None:
+        found = self._catchable()
+        return dt_util.utc_from_timestamp(minute_floor(found[1])) if found else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        found = self._catchable()
+        if not found:
+            return {"walking_time_min": self.coordinator.walking_time_min}
+        d, leave = found
+        return {
+            "walking_time_min": self.coordinator.walking_time_min,
+            "summary": d["summary"],
+            "departure": d["time"],
+            "line": d["line"],
+            "destination": d["destination"],
+            "delay_min": d["delay_min"],
+            "live": d["live"],
+            "minutes_until_leave": max(0, round((leave - dt_util.utcnow().timestamp()) / 60)),
+        }
+
+
 class Lines(MinuteTickerMixin, DutchBusEntity, SensorEntity):
     """Lines currently in the data: '34, 73, 350'. Handy to see that a line is not running."""
 
@@ -225,11 +277,11 @@ class Lines(MinuteTickerMixin, DutchBusEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         lines = self.coordinator.known_lines()
-        return {"lines": lines, "count": len(lines)}  # lijst voor code/automatiseringen
+        return {"lines": lines, "count": len(lines)}  # list for code and automations
 
 
 class NearbyPersons(ProximityMixin, DutchBusEntity, SensorEntity):
-    """'Geen' or the names of the tracked persons within the zone radius of the stop."""
+    """'None' or the names of the followed persons within the zone radius of the stop."""
 
 
     def __init__(self, coordinator: StopCoordinator) -> None:
@@ -237,7 +289,7 @@ class NearbyPersons(ProximityMixin, DutchBusEntity, SensorEntity):
 
     @property
     def available(self) -> bool:
-        return True  # los van of OVapi antwoordt
+        return True  # whether or not OVapi answers
 
     def _names(self) -> list[str]:
         names = []
@@ -298,7 +350,7 @@ class DistanceToPerson(ProximityMixin, DutchBusEntity, SensorEntity):
 
 
 class Departures(MinuteTickerMixin, DutchBusEntity, SensorEntity):
-    """State '14:05 (Lijn 74)' / 'Geen bussen' + attribuut ``vertrekken`` (zoals de yaml-sensor)."""
+    """State '14:05 (Line 74)' / 'No departures', attribute ``departures`` (and ``cancelled``)."""
 
     def __init__(self, coordinator: StopCoordinator) -> None:
         super().__init__(coordinator, "departures")
@@ -327,7 +379,9 @@ class Departures(MinuteTickerMixin, DutchBusEntity, SensorEntity):
             if fetched
             else None,
             "data_age_min": c.age_minutes(),
+            "stale": c.is_stale(),
             "departures": c.view(),
+            "cancelled": c.cancelled(),  # cancelled departures with the operator's reason (not in 'departures')
             "live_count": sum(1 for d in c.view() if d["live"]),
             "messages": c.data["messages"] if c.data else [],
             "sources": c.tpc_codes,
@@ -455,7 +509,7 @@ class FetchedCount(MinuteTickerMixin, DutchBusEntity, SensorEntity):
             return {}
         cancelled = sum(1 for x in d["departures"] if x["status"] == "CANCEL")
         return {
-            "fetched": d.get("fetched_count", len(d["departures"])),  # aantal vertrekken in de laatste API-aanvraag
+            "fetched": d.get("fetched_count", len(d["departures"])),  # number of departures in the last OVapi answer
             "passes_in_response": d["raw_passes"],
             "cancelled": cancelled,
             "sources_ok": d["sources_ok"],

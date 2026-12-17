@@ -371,9 +371,10 @@ async def test_dutch_names_and_single_location_entity(hass, aioclient_mock):
     assert with_pos[0].attributes["entity_picture"] == "/ovapi_bus_departures_static/stop_marker.png"
     from pathlib import Path  # noqa: PLC0415
     assert (Path(__file__).parent.parent / "custom_components/ovapi_bus_departures/static/stop_marker.png").is_file()
-    # apparaatinfo: bron OVapi en NDOV
+    # device info: source OVapi and NDOV
     dev = find_device(hass, "99900421")
-    assert dev.manufacturer == "OVapi en NDOV" and dev.model == "OVapi bus departures"
+    assert dev.manufacturer == "OVapi and NDOV" and dev.model == "OVapi bus departures"
+    assert dev.sw_version == "1.2.0"
 
 
 async def test_map_logo_can_be_switched_off(hass, aioclient_mock):
@@ -557,8 +558,9 @@ async def test_flow_downloads_unpacks_and_lists_stops(hass, aioclient_mock, tmp_
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {"direction_in_name": True, "stale_hours": 12})
     assert r["step_id"] == "stop_details" and r["description_placeholders"]["progress"] == "Richting 1 van 2"
     assert r["description_placeholders"]["direction"].startswith("74 → Station Centraal")
+    hass.config.language = "en"  # the progress text follows the language of Home Assistant
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {"name": "", "lines": [], "extra_lines": ""})
-    assert r["description_placeholders"]["progress"] == "Richting 2 van 2"
+    assert r["description_placeholders"]["progress"] == "Direction 2 of 2"
     r = await hass.config_entries.flow.async_configure(r["flow_id"], {"name": "", "lines": ["74"], "extra_lines": ""})
     first_stop, second_stop = sorted(r["data"]["stops"], key=lambda x: x["tpc_codes"])
     assert first_stop["name"] == "Voorbeeldstad, Voorbeeldlaan to Station Centraal"  # afgekort: ' to '

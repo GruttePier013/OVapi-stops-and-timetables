@@ -8,14 +8,14 @@ from __future__ import annotations
 ALL_HOURS = list(range(24))
 EVERY_5 = list(range(0, 60, 5))
 EVERY_30 = [0, 30]
-MORNING = [6, 7, 8]   # 06:00 t/m 09:00 (09:00 zelf staat apart)
-EVENING = [16, 17, 18]  # 16:00 t/m 19:00
+MORNING = [6, 7, 8]   # 06:00 up to and including 09:00 (09:00 itself is added separately)
+EVENING = [16, 17, 18]  # 16:00 up to and including 19:00
 
 Spec = list[tuple[list[int], list[int]]]
 
 
 def _window(hours: list[int], minutes: list[int]) -> Spec:
-    """Venster inclusief het eindpunt (bijv. 09:00)."""
+    """Window including its end (e.g. 09:00)."""
     return [(hours, minutes), ([hours[-1] + 1], [0])]
 
 
@@ -28,7 +28,16 @@ SCHEDULES: dict[str, Spec | None] = {
     "every_5_min": [(ALL_HOURS, EVERY_5)],
     "every_5_min_rush": _window(MORNING, EVERY_5) + _window(EVENING, EVERY_5),
 }
-DEFAULT_SCHEDULE = "never"  # alleen Vernieuwen-knop / nabijheid / eigen automatisering
+def requests_per_day(key: str) -> int:
+    """How many scheduled refreshes a schedule makes per day (each one OVapi request per group of stops)."""
+    return sum(len(hours) * len(minutes) for hours, minutes in SCHEDULES.get(key) or [])
+
+
+HEAVY_REQUESTS_PER_DAY = 100  # from here the schedule's explanation warns about the load on OVapi
+
+# Commute schedules: with a workday sensor set (Configure -> Settings) they skip weekends and holidays
+WORKDAY_SCHEDULES = frozenset({"every_30_min_06_09", "every_30_min_16_19", "every_5_min_rush"})
+DEFAULT_SCHEDULE = "never"  # only the Refresh button, the zone or your own automation
 
 
 # Refresh interval while someone is in the zone (minutes); None = on entry only

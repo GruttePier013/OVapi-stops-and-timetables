@@ -12,11 +12,12 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
-from homeassistant.helpers import translation
+from homeassistant.helpers import restore_state, translation
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
 
 from .api import TLS_FAILED, get_api
+from .assist import async_setup_assist
 from .const import (
     CONF_API_MAX_ERRORS,
     CONF_API_SPACING,
@@ -26,6 +27,7 @@ from .const import (
     DEFAULT_LINE_SENSORS,
     DOMAIN,
     FIRST_REFRESH_TIMEOUT,
+    INTEGRATION_VERSION,
     NDOV_OUTDATED_DAYS,
     PLATFORMS,
     STATIC_URL,
@@ -46,6 +48,7 @@ ISSUE_OVAPI_INSECURE = "ovapi_insecure"  # up to 1.1.0 (unverified fallback); on
 ISSUE_OVAPI_TLS_FAILED = "ovapi_tls_failed"  # OVapi certificate not accepted (see tls.py)
 STARTUP_PARALLEL = 5  # at most this many stops fetch at the same time during the first refresh
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+CARD_URL = f"{STATIC_URL}/ovapi-departure-board.js?v={INTEGRATION_VERSION}"  # the version busts browser caches
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
@@ -54,6 +57,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         await hass.http.async_register_static_paths(
             [StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "static"), True)]
         )
+        if "frontend" in hass.config.components:  # the departure board card, in every dashboard
+            from homeassistant.components.frontend import add_extra_js_url  # noqa: PLC0415
+
+            add_extra_js_url(hass, CARD_URL)
 
     async_register_services(hass)
     return True
@@ -98,6 +105,17 @@ def _make_tls_handler(hass: HomeAssistant):
     return handler
 
 
+async def async_migrate_entry(hass: HomeAssistant, entry: DutchBusConfigEntry) -> bool:
+    """1.1 -> 1.2: line sensors became optional (off for new entries); entries made before keep them."""
+    if entry.version > 1:
+        return False  # a newer version of the integration made this entry
+    if entry.minor_version < 2:
+        options = dict(entry.options)
+        options.setdefault(CONF_LINE_SENSORS, True)
+        hass.config_entries.async_update_entry(entry, options=options, minor_version=2)
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: DutchBusConfigEntry) -> bool:
     protection = get_protection(entry.options)
     api = get_api(hass)
@@ -121,15 +139,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: DutchBusConfigEntry) -> 
         coordinator = StopCoordinator(hass, entry, api, stop, texts, health, trigger_log)
         coordinators[coordinator.key] = coordinator
 
-    # First refresh in the background (at most STARTUP_PARALLEL stops at a time, combined into few OVapi requests):
-    # a slow or failing OVapi does not hold up the startup of Home Assistant. We wait at most
-    # FIRST_REFRESH_TIMEOUT seconds so most entities have a value right away; the rest fills in when OVapi answers.
-    first = entry.async_create_background_task(
-        hass, _async_first_refresh(coordinators), f"{DOMAIN} first refresh"
-    )
+    # First refresh, only for stops in use (a schedule, 'refresh when empty', or a stop added just now): in the
+    # background, at most STARTUP_PARALLEL stops at a time and combined into few OVapi requests, so a slow OVapi
+    # does not hold up Home Assistant. We wait at most FIRST_REFRESH_TIMEOUT seconds so those entities have a value.
+    in_use = [c for c in coordinators.values() if _refreshes_by_itself(hass, c)]
+    first = entry.async_create_background_task(hass, _async_first_refresh(in_use), f"{DOMAIN} first refresh")
     await asyncio.wait({first}, timeout=FIRST_REFRESH_TIMEOUT)
 
-    entry.runtime_data = DutchBusData(api=api, coordinators=coordinators)
+    entry.runtime_data = DutchBusData(api=api, coordinators=coordinators, options=dict(entry.options))
 
     # Removed stops: clean up the device
     dev_reg = dr.async_get(hass)
@@ -158,7 +175,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: DutchBusConfigEntry) -> 
     tracker = ProximityTracker(hass, coordinators, list(entry.options.get(CONF_PERSONS, [])))
     entry.runtime_data.tracker = tracker
     entry.async_on_unload(tracker.async_start())
-    entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
+    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
+    entry.async_on_unload(async_setup_assist(hass))  # 'when does the bus leave?' (one entry per installation)
+    # Someone already near a stop that did not refresh above: refresh it now, as if they just arrived
+    near = [c for c in coordinators.values() if c not in in_use and c.refresh_on_approach and c.nearby]
+    if near:
+        entry.async_create_background_task(hass, _async_first_refresh(near), f"{DOMAIN} refresh near")
 
     # Repair issue when the NDOV stop file is too old (now and then daily)
     async def _check(_now: object = None) -> None:
@@ -169,14 +191,36 @@ async def async_setup_entry(hass: HomeAssistant, entry: DutchBusConfigEntry) -> 
     return True
 
 
-async def _async_first_refresh(coordinators: dict[str, StopCoordinator]) -> None:
+def _refreshes_by_itself(hass: HomeAssistant, coordinator: StopCoordinator) -> bool:
+    """Should this stop refresh when Home Assistant starts or the entry reloads?
+
+    Only when it refreshes by itself anyway: a schedule other than 'never', or 'refresh when empty' on. A stop on
+    'never' waits for its own triggers (button, action, zone): the chosen schedule is the limit, also at a restart.
+    A stop added just now (no saved settings yet) refreshes once, so it shows that it works. The entities restore
+    their settings only later, so this reads what they saved.
+    """
+    ent_reg = er.async_get(hass)
+    saved = restore_state.async_get(hass).last_states
+
+    def last(platform: str, key: str) -> str | None:
+        entity_id = ent_reg.async_get_entity_id(platform, DOMAIN, f"{coordinator.key}_{key}")
+        stored = saved.get(entity_id) if entity_id else None
+        return stored.state.state if stored else None
+
+    schedule = last("select", "refresh_schedule")
+    if schedule is None:
+        return True
+    return schedule != "never" or last("switch", "refresh_when_empty") == "on"
+
+
+async def _async_first_refresh(coordinators: list[StopCoordinator]) -> None:
     limit = asyncio.Semaphore(STARTUP_PARALLEL)
 
     async def one(coordinator: StopCoordinator) -> None:
         async with limit:
             await coordinator.async_auto_refresh(TRIG_STARTUP)
 
-    await asyncio.gather(*(one(c) for c in coordinators.values()))
+    await asyncio.gather(*(one(c) for c in coordinators))
 
 
 async def _async_check_ndov_age(hass: HomeAssistant, api) -> None:
@@ -225,5 +269,22 @@ async def async_remove_config_entry_device(
     return True
 
 
-async def _async_reload_entry(hass: HomeAssistant, entry: DutchBusConfigEntry) -> None:
-    await hass.config_entries.async_reload(entry.entry_id)
+# Options that change which entities exist: these need a reload. Everything else is applied live.
+RELOAD_OPTIONS = (CONF_STOPS, CONF_LINE_SENSORS)
+
+
+async def _async_options_updated(hass: HomeAssistant, entry: DutchBusConfigEntry) -> None:
+    data = entry.runtime_data
+    old, new = data.options, dict(entry.options)
+    if any(old.get(key) != new.get(key) for key in RELOAD_OPTIONS):
+        await hass.config_entries.async_reload(entry.entry_id)
+        return
+    data.options = new
+    protection = get_protection(new)
+    data.api.configure(spacing=protection[CONF_API_SPACING], max_errors=protection[CONF_API_MAX_ERRORS])
+    for coordinator in data.coordinators.values():
+        coordinator.apply_options(new)
+    if data.tracker is not None:
+        data.tracker.persons = set(new.get(CONF_PERSONS, []))
+        for coordinator in data.coordinators.values():
+            data.tracker.evaluate(coordinator, trigger=False)

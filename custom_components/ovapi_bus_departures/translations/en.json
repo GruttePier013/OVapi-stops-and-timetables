@@ -6,6 +6,7 @@
         "description": "Default values for new stops: refreshing and 'refresh when in zone'. You can change them later under Configure → Settings, and per stop with the settings entities.",
         "data": {
           "default_schedule": "Refresh frequency",
+          "default_refresh_when_empty": "Refresh when departures are empty",
           "default_radius": "Zone radius",
           "default_refresh_on_approach": "Refresh when in zone",
           "default_approach_only": "Refresh only when approaching",
@@ -13,7 +14,8 @@
           "default_zone_stop_after": "Stop refreshing in zone after"
         },
         "data_description": {
-          "default_schedule": "How often a stop refreshes itself, independent of the zone. 'Never' = only the button, the zone or your own automations.",
+          "default_schedule": "How often a stop refreshes itself, independent of the zone. 'Never' = only the button, the zone or your own automations. 'Every 5 min' all day is 288 requests a day per stop: please use the zone or a rush-hour schedule instead.",
+          "default_refresh_when_empty": "Refresh once when the last departure of a stop is gone (daytime), also when nobody is near. Off: the refresh frequency is the limit ('Daily' is once a day, 'Never' is never).",
           "default_radius": "Radius around the stop (meters) within which a person counts as 'in the zone'.",
           "default_refresh_on_approach": "Refresh as soon as a followed person enters the zone. If a stop lies inside the Home Assistant home zone, this is off for that stop.",
           "default_approach_only": "After the first refresh on entry, only refresh when someone inside the zone got at least 25 m closer (more with an inaccurate GPS fix).",
@@ -98,10 +100,14 @@
           "name": "Name",
           "lines": "Lines to show (empty = all lines)",
           "extra_lines": "Other lines (manual, optional)",
-          "destinations": "Only destinations containing… (comma separated, empty = all)"
+          "destinations": "Only destinations containing… (comma separated, empty = all)",
+          "profile": "How do you use this stop?",
+          "area": "Area"
         },
         "data_description": {
-          "destinations": "E.g. Station, Noord: only shows departures whose destination contains one of these words."
+          "destinations": "E.g. Station, Noord: only shows departures whose destination contains one of these words.",
+          "profile": "Sets the refresh settings of this stop in one go. You can still change each setting on the stop's device afterwards.",
+          "area": "Room or area of the stop's device, for example for Assist ('when does the bus leave in the hallway?') and dashboards."
         }
       },
       "manual": {
@@ -126,12 +132,16 @@
           "extra_lines": "Other lines (manual, optional)",
           "destinations": "Only destinations containing… (comma separated, empty = all)",
           "marker": "Marker position on the map",
-          "marker_reset": "Reset marker to the original position"
+          "marker_reset": "Reset marker to the original position",
+          "profile": "How do you use this stop?",
+          "area": "Area"
         },
         "data_description": {
           "destinations": "E.g. Station, Noord: only shows departures whose destination contains one of these words.",
           "marker": "Drag the pin to move only the marker on the HA map. Distances and zones keep using the real stop position.",
-          "marker_reset": "Tick and submit to reset the moved marker."
+          "marker_reset": "Tick and submit to reset the moved marker.",
+          "profile": "Choose a profile to set the refresh settings of this stop again (the zone radius stays). 'Keep' changes nothing.",
+          "area": "Room or area of the stop's device, for example for Assist ('when does the bus leave in the hallway?') and dashboards."
         }
       },
       "extra_options": {
@@ -257,10 +267,14 @@
           "name": "Name",
           "lines": "Lines to show (empty = all lines)",
           "extra_lines": "Other lines (manual, optional)",
-          "destinations": "Only destinations containing… (comma separated, empty = all)"
+          "destinations": "Only destinations containing… (comma separated, empty = all)",
+          "profile": "How do you use this stop?",
+          "area": "Area"
         },
         "data_description": {
-          "destinations": "E.g. Station, Noord: only shows departures whose destination contains one of these words."
+          "destinations": "E.g. Station, Noord: only shows departures whose destination contains one of these words.",
+          "profile": "Sets the refresh settings of this stop in one go. You can still change each setting on the stop's device afterwards.",
+          "area": "Room or area of the stop's device, for example for Assist ('when does the bus leave in the hallway?') and dashboards."
         }
       },
       "manual": {
@@ -295,12 +309,16 @@
           "extra_lines": "Other lines (manual, optional)",
           "destinations": "Only destinations containing… (comma separated, empty = all)",
           "marker": "Marker position on the map",
-          "marker_reset": "Reset marker to the original position"
+          "marker_reset": "Reset marker to the original position",
+          "profile": "How do you use this stop?",
+          "area": "Area"
         },
         "data_description": {
           "destinations": "E.g. Station, Noord: only shows departures whose destination contains one of these words.",
           "marker": "Drag the pin to move only the marker on the HA map. Distances and zones keep using the real stop position.",
-          "marker_reset": "Tick and submit to reset the moved marker."
+          "marker_reset": "Tick and submit to reset the moved marker.",
+          "profile": "Choose a profile to set the refresh settings of this stop again (the zone radius stays). 'Keep' changes nothing.",
+          "area": "Room or area of the stop's device, for example for Assist ('when does the bus leave in the hallway?') and dashboards."
         }
       },
       "remove_stops": {
@@ -317,6 +335,7 @@
           "map_logo": "Use the logo on the HA map (off = plain bus icon)",
           "stale_hours": "Hours before bus data counts as outdated",
           "line_sensors": "Create a sensor per line (e.g. Line 74)",
+          "workday_entity": "Workday sensor (optional)",
           "zone_cooldown": "Cool-down between visits (minutes)",
           "minute_updates": "Update minutes-until-departure every minute",
           "live_only": "Only live departures count as next departure",
@@ -326,13 +345,15 @@
           "zone_cooldown": "A new visit (with a new refresh on entry) only starts after the zone was empty this long. Several persons share one visit.",
           "minute_updates": "Off: entities are only updated on a refresh or when a bus leaves (fewer state writes). The shown minutes then do not count down.",
           "live_only": "On: a departure without a live vehicle (status other than DRIVING or ARRIVED, so only the timetable) is not used for the states of the stop, the next departure and the line sensors; they show Unknown or No departures instead. The lists in the attributes still contain everything, with a `live` flag per departure.",
-          "delay_event_minutes": "The *Departure events* entity fires `delayed` when a bus gets this many minutes of extra delay (and again for every further step of this size). It also fires `cancelled` and `live`."
+          "delay_event_minutes": "The *Departure events* entity fires `delayed` when a bus gets this many minutes of extra delay (and again for every further step of this size). It also fires `cancelled` and `live`.",
+          "workday_entity": "With a workday sensor (Workday integration), the commute schedules (every 30 min 06–09 or 16–19, every 5 min in rush hours) skip weekends and holidays."
         },
         "sections": {
           "defaults": {
             "name": "Defaults for stops",
             "data": {
               "default_schedule": "Refresh frequency",
+              "default_refresh_when_empty": "Refresh when departures are empty",
               "default_radius": "Zone radius",
               "default_refresh_on_approach": "Refresh when in zone",
               "default_approach_only": "Refresh only when approaching",
@@ -341,7 +362,8 @@
               "apply_existing": "Apply to existing stops"
             },
             "data_description": {
-              "default_schedule": "How often a stop refreshes itself, independent of the zone. 'Never' = only the button, the zone or your own automations.",
+              "default_schedule": "How often a stop refreshes itself, independent of the zone. 'Never' = only the button, the zone or your own automations. 'Every 5 min' all day is 288 requests a day per stop: please use the zone or a rush-hour schedule instead.",
+              "default_refresh_when_empty": "Refresh once when the last departure of a stop is gone (daytime), also when nobody is near. Off: the refresh frequency is the limit ('Daily' is once a day, 'Never' is never).",
               "default_radius": "Radius around the stop (meters) within which a person counts as 'in the zone'.",
               "default_refresh_on_approach": "Refresh as soon as a followed person enters the zone. If a stop lies inside the Home Assistant home zone, this is off for that stop.",
               "default_approach_only": "After the first refresh on entry, only refresh when someone inside the zone got at least 25 m closer (more with an inaccurate GPS fix).",
@@ -440,6 +462,9 @@
       },
       "line": {
         "name": "Line {line}"
+      },
+      "leave_home": {
+        "name": "Leave home"
       }
     },
     "button": {
@@ -487,6 +512,9 @@
     "number": {
       "proximity_radius": {
         "name": "Zone radius"
+      },
+      "walking_time": {
+        "name": "Walking time from home"
       }
     },
     "switch": {
@@ -495,6 +523,9 @@
       },
       "approach_only": {
         "name": "Refresh only when approaching"
+      },
+      "refresh_when_empty": {
+        "name": "Refresh when departures are empty"
       }
     },
     "binary_sensor": {
@@ -599,6 +630,17 @@
         "120_min": "120 min",
         "unlimited": "Unlimited"
       }
+    },
+    "profile": {
+      "options": {
+        "keep": "Keep the current settings",
+        "default": "General defaults (Configure → Settings)",
+        "near_home": "Stop near home: refresh when you walk to it",
+        "commute_morning": "Commute, morning: every 30 min 06–09 + when you walk to it",
+        "commute_evening": "Commute, evening: every 30 min 16–19 + when you walk to it",
+        "board": "Departure board: hourly and when the board runs empty (06–22)",
+        "occasional": "Now and then: only the Refresh button or your own automation"
+      }
     }
   },
   "exceptions": {
@@ -628,6 +670,15 @@
     },
     "explain_refresh_on_approach": {
       "message": "On: as soon as a followed person enters the zone radius of this stop, the departures are refreshed right away (then at the refresh frequency in zone). If the stop is inside the Home Assistant home zone this is off by default. Followed persons are set under Configure."
+    },
+    "explain_refresh_schedule": {
+      "message": "How often this stop refreshes by itself, besides the zone and the Refresh button: {count} times a day. 'Never' = only the button, the zone or your own automation."
+    },
+    "explain_refresh_schedule_heavy": {
+      "message": "This schedule refreshes {count} times a day. OVapi is a free service that asks to keep the load low: use the zone or a rush-hour schedule when you can."
+    },
+    "explain_refresh_when_empty": {
+      "message": "On: when the last departure of this stop is gone, the stop refreshes once (between {start}:00 and {end}:00). Off: the refresh frequency is the limit, so 'Daily' is once a day and 'Never' is never. During a zone visit an empty stop always refreshes once."
     },
     "explain_approach_only": {
       "message": "On: refreshes in the zone (after the first one on entry) only happen when someone inside the approach zone (the radius, at least 300 m) got at least {meters} m closer since the previous refresh (more if their GPS fix is less accurate). Movement outside the zone never counts."

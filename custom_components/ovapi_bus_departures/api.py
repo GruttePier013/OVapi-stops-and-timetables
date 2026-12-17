@@ -1,4 +1,4 @@
-"""PDOK-, OVapi- en NDOV Loket-client (haltebestand CHB)."""
+"""PDOK, OVapi and NDOV Loket client (stop file CHB)."""
 from __future__ import annotations
 
 import asyncio
@@ -645,7 +645,7 @@ class DutchBusApi:
             out[code] = info
         return out
 
-    # ------------------------------------------------------------------ NDOV Loket-haltebestand (CHB)
+    # ------------------------------------------------------------------ NDOV Loket stop file (CHB)
     def _index_age(self) -> float | None:
         try:
             return time.time() - self.index_path.stat().st_mtime
@@ -664,7 +664,7 @@ class DutchBusApi:
         if age is None:
             return "missing"
         if await self.hass.async_add_executor_job(self._index_version) < chb.INDEX_VERSION:
-            return "stale"  # oude index kent alleen bussen: opnieuw opbouwen voor tram/metro/veerboot
+            return "stale"  # an old index only knows buses: rebuild it for tram/metro/ferry
         return "fresh" if age <= CHB_INDEX_MAX_AGE else "stale"
 
     async def async_chb_info(self) -> dict[str, Any] | None:
@@ -755,7 +755,7 @@ class DutchBusApi:
         """Unpack the downloads (~300 MB, streamed) and store a compact index; progress 0 → 1."""
         loop = self.hass.loop
 
-        def report(fraction: float) -> None:  # draait in een thread
+        def report(fraction: float) -> None:  # runs in a thread
             if progress:
                 loop.call_soon_threadsafe(progress, fraction)
 
