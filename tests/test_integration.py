@@ -374,7 +374,7 @@ async def test_dutch_names_and_single_location_entity(hass, aioclient_mock):
     # device info: source OVapi and NDOV
     dev = find_device(hass, "99900421")
     assert dev.manufacturer == "OVapi and NDOV" and dev.model == "OVapi bus departures"
-    assert dev.sw_version == "1.2.0"
+    assert dev.sw_version == "1.2.1"
 
 
 async def test_map_logo_can_be_switched_off(hass, aioclient_mock):

@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.2.1]
+### Fixed
+- **1.2.0 did not load on Home Assistant 2026.11 and newer** (`AttributeError: 'RestoreStateData' object has no attribute 'last_states'`). It now works on both older and newer Home Assistant versions.
+
 ## [1.2.0]
 ### Added
 - **Departure board card.** A dashboard card that comes with the integration: *+ Add card → OVapi departure board*, or `type: custom:ovapi-departure-board` with the stop's *Departures* sensor. It shows the next departures with line, destination, minutes until departure (counting down in the browser), delay, a live marker, passenger messages and cancelled departures with the operator's reason, plus a *Refresh* button. Dutch and English, with a visual editor. See *Departure board card* in the README.

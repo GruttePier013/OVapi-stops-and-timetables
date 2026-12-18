@@ -91,8 +91,8 @@ ID_SUFFIX = {
     "departure_events": "departure_events",
 }
 ENTITY_ID_PREFIX = "ovapi"
-INTEGRATION_VERSION = "1.2.0"  # same as manifest.json (shown as the software version of the stop devices)
-USER_AGENT = "HomeAssistant-ovapi_bus_departures/1.2.0 (custom integration; OVapi KV78Turbo client)"
+INTEGRATION_VERSION = "1.2.1"  # same as manifest.json (shown as the software version of the stop devices)
+USER_AGENT = "HomeAssistant-ovapi_bus_departures/1.2.1 (custom integration; OVapi KV78Turbo client)"
 STATIC_URL = "/ovapi_bus_departures_static"  # public path for the map logo (entity_picture)
 PDOK_URL = "https://api.pdok.nl/bzk/locatieserver/search/v3_1/free"
 PDOK_SUGGEST_URL = "https://api.pdok.nl/bzk/locatieserver/search/v3_1/suggest"  # also returns spelling corrections

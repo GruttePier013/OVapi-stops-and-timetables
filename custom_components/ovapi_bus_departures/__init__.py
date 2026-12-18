@@ -5,6 +5,7 @@ import asyncio
 import logging
 from datetime import timedelta
 from pathlib import Path
+from typing import Any
 
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant
@@ -199,18 +200,32 @@ def _refreshes_by_itself(hass: HomeAssistant, coordinator: StopCoordinator) -> b
     A stop added just now (no saved settings yet) refreshes once, so it shows that it works. The entities restore
     their settings only later, so this reads what they saved.
     """
-    ent_reg = er.async_get(hass)
-    saved = restore_state.async_get(hass).last_states
+    try:
+        ent_reg = er.async_get(hass)
+        saved = restore_state.async_get(hass)
 
-    def last(platform: str, key: str) -> str | None:
-        entity_id = ent_reg.async_get_entity_id(platform, DOMAIN, f"{coordinator.key}_{key}")
-        stored = saved.get(entity_id) if entity_id else None
-        return stored.state.state if stored else None
+        def last(platform: str, key: str) -> str | None:
+            entity_id = ent_reg.async_get_entity_id(platform, DOMAIN, f"{coordinator.key}_{key}")
+            stored = _stored_state(saved, entity_id) if entity_id else None
+            return stored.state.state if stored else None
 
-    schedule = last("select", "refresh_schedule")
-    if schedule is None:
+        schedule = last("select", "refresh_schedule")
+        if schedule is None:
+            return True
+        return schedule != "never" or last("switch", "refresh_when_empty") == "on"
+    except Exception:  # noqa: BLE001 - never let this check stop the integration from loading
+        _LOGGER.debug("Could not read the saved settings of %s, refreshing it once", coordinator.key, exc_info=True)
         return True
-    return schedule != "never" or last("switch", "refresh_when_empty") == "on"
+
+
+def _stored_state(saved: Any, entity_id: str) -> Any:
+    """The state an entity saved before the restart, on old and new Home Assistant versions.
+
+    Home Assistant 2026.11 replaced the dict 'last_states' with the method 'async_get_stored_state'.
+    """
+    if (getter := getattr(saved, "async_get_stored_state", None)) is not None:
+        return getter(entity_id)
+    return getattr(saved, "last_states", {}).get(entity_id)
 
 
 async def _async_first_refresh(coordinators: list[StopCoordinator]) -> None:

@@ -12,7 +12,7 @@
  *
  * Minutes until departure count down in the browser (from the departure time), without asking OVapi.
  */
-const OVAPI_CARD_VERSION = "1.2.0";
+const OVAPI_CARD_VERSION = "1.2.1";
 
 const OVAPI_TEXTS = {
   en: {

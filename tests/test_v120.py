@@ -105,6 +105,46 @@ async def test_startup_refreshes_a_never_stop_when_someone_is_near(hass, aioclie
     assert aioclient_mock.call_count == 1 and _coord(hass).nearby
 
 
+class _NewRestoreData:
+    """Home Assistant 2026.11+: no 'last_states' dict, only 'async_get_stored_state'."""
+
+    def __init__(self, states: dict[str, State]) -> None:
+        self._states = states
+
+    def async_get_stored_state(self, entity_id: str):
+        state = self._states.get(entity_id)
+        return type("Stored", (), {"state": state})() if state else None
+
+
+async def test_startup_reads_saved_settings_on_new_home_assistant(hass, aioclient_mock, monkeypatch):
+    from custom_components.ovapi_bus_departures import restore_state
+
+    aioclient_mock.get(URL.format(CODE), json=passes(CODE))
+    e = entry([{"tpc_codes": [CODE], "name": "K", **LOC}])
+    e.add_to_hass(hass)
+    ent = er.async_get(hass).async_get_or_create("select", DOMAIN, f"{CODE}_refresh_schedule", config_entry=e)
+    data = _NewRestoreData({ent.entity_id: State(ent.entity_id, "never")})
+    monkeypatch.setattr(restore_state, "async_get", lambda _hass: data)
+    assert await hass.config_entries.async_setup(e.entry_id)
+    await hass.async_block_till_done()
+    assert aioclient_mock.call_count == 0  # read via async_get_stored_state: 'never' is respected
+
+
+async def test_startup_still_loads_when_saved_settings_cannot_be_read(hass, aioclient_mock, monkeypatch):
+    from custom_components.ovapi_bus_departures import restore_state
+
+    def broken(_hass):
+        raise AttributeError("'RestoreStateData' object has no attribute 'something'")
+
+    aioclient_mock.get(URL.format(CODE), json=passes(CODE))
+    e = entry([{"tpc_codes": [CODE], "name": "K", **LOC}])
+    e.add_to_hass(hass)
+    monkeypatch.setattr(restore_state, "async_get", broken)
+    assert await hass.config_entries.async_setup(e.entry_id)
+    await hass.async_block_till_done()
+    assert e.state.value == "loaded" and aioclient_mock.call_count == 1  # falls back to one refresh
+
+
 # ---------------------------------------------------------------- settings without a reload
 async def test_settings_apply_without_reload_and_stops_reload(hass, aioclient_mock):
     aioclient_mock.get(URL.format(CODE), json=passes(CODE))
@@ -434,4 +474,4 @@ async def test_card_is_added_to_the_frontend(hass, aioclient_mock):
         await async_setup(hass, {})
     http.async_register_static_paths.assert_awaited_once()
     add.assert_called_once_with(hass, CARD_URL)
-    assert CARD_URL.endswith("/ovapi-departure-board.js?v=1.2.0")
+    assert CARD_URL.endswith("/ovapi-departure-board.js?v=1.2.1")
