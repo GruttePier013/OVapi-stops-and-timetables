@@ -3,3 +3,4 @@ ruff
 pillow
 mypy
 trustme
+habluetooth<10  # 10.0 breaks the fixtures of pytest-homeassistant-custom-component
