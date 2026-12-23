@@ -2,17 +2,17 @@
 
 ## [2.0.0]
 
-# 🚌 Meet the refreshed OV Timetables / OV-vertrektijden
+# 🚌 Meet the new 'OV-vertrektijden'
 
-Getting public transport data into Home Assistant just got a whole lot easier! Version 2.0 brings a redesigned setup experience, smarter departure information, operator notifications and plenty of improvements under the hood.
+Getting public transport data into Home Assistant just got a whole lot easier! v2.0 has a redesigned config-flow, smarter departure information, operator notifications and plenty of improvements.
 
 ### 🚀 What's new?
 
-🎨 **Adding stops is easier than ever** – a redesigned setup flow with a single search field and fewer steps.
+🎨 **Adding stops is easier than ever** – a redesigned config flow with a single search field and fewer steps.
 
 🗓️ **No live data? No problem!** – scheduled departures now fill the gap, including the first buses of the next service day.
 
-💬 **Stay in the know** – receive operator messages about closed stops, holiday timetables and other service updates.
+💬 **Stay informed** – receive operator messages about closed stops, holiday timetables and other service updates.
 
 🗺️ **A clearer overview** – stops are now neatly organised by province. Existing stops are moved automatically, with all their entities intact.
 
@@ -21,14 +21,7 @@ Getting public transport data into Home Assistant just got a whole lot easier! V
 ---
 
 > [!WARNING]
-> **Before updating: check the breaking changes below!**
->
-> Several sensors and settings have changed. Your existing automations may need updating. In particular:
-> - `Leave home` has been removed.
-> - `Live departure` has been renamed to `Driving vehicle`.
-> - `Next departure` can now contain a scheduled departure instead of `unknown`.
->
-> Make sure to review the changes before upgrading.
+> **Several sensors and settings have changed, so your automations may need an update. Read the list below before you update.**
 
 ### ⚠️ Check before updating
 
@@ -111,31 +104,20 @@ Adding and configuring stops has been completely redesigned:
 - New name: **OV Timetables**, or **OV-vertrektijden** in Dutch. Custom names chosen by users are preserved.
 - Setup screens now follow the language selected in your Home Assistant user profile.
 - Proofread and improved Dutch and English translations throughout the integration.
+- OV Timetables is now in the **Home Assistant Marketplace**.
 
 ### 🔒 Privacy
 
-A few things worth knowing about the data sources:
-
-- Retrieve operator messages from `gtfs.ovapi.nl` once an hour, or at most every 15 minutes while stops are being refreshed. Your stops are never sent along with these requests.
-- Request updated timetables from NDOV Loket for the operators serving your stops once a month, or when live data indicates a new timetable is available.
-- Leave the names, codes and lines of your stops, the address you type and arrival times out of the log and the diagnostics download.
-- Send your home location and the map marker position to PDOK during searches to retrieve the corresponding address.
+- The names, codes and lines of your stops, the address you type and arrival times no longer appear in the log or the diagnostics download.
+- New: operator messages come from `gtfs.ovapi.nl`, once an hour, or at most every 15 minutes while stops are being refreshed. Your stops are not sent along.
+- New: timetables come from NDOV Loket, for the operators of your stops. They are checked once a month, or when live data shows that there is a new one.
+- New: while you search for a stop, your home location and the place of the pin go to PDOK, the Dutch government's address service, to look up the address.
 
 ### 🛡️ Security
 
 - Download stops and timetables only from NDOV Loket, over a verified connection. The fallback to an unencrypted connection has been removed.
 - Refuse files that are too large or malformed.
 - Show operator messages as plain text only. Their source, `gtfs.ovapi.nl`, does not support encrypted connections.
-
-### 📚 Documentation
-
-- Shorten the README, with a picture of every marker on the map and of every type of transport. All details moved to `docs/DOCUMENTATION.md`. Its links and pictures also work in the Home Assistant Marketplace.
-- Install from the **Home Assistant Marketplace**: OV Timetables is now in the catalog. The instructions no longer use HACS.
-- Updated the README and Dutch manual with the new sensors, notifications, setup experience and data sources.
-
-### ✅ Testing
-
-- Added test coverage for timetables, notifications, province grouping and the redesigned setup screens.
 
 ---
 
