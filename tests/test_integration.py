@@ -1,7 +1,5 @@
 """Integratietests: setup, sensoren, flows (OVapi gemockt)."""
-import os
 import re
-import time
 from datetime import timedelta
 
 import pytest
@@ -12,7 +10,6 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
-    async_capture_events,
     async_fire_time_changed,
     mock_restore_cache,
 )
@@ -110,49 +107,18 @@ async def test_all_sources_fail_is_unavailable_and_button_retries(hass, aioclien
     assert hass.states.get(eid).state == "14:07 (Line 74)"
 
 
-async def test_flow_manual_creates_entry(hass, aioclient_mock):
-    aioclient_mock.get(URL.format("99900421"), json=passes("99900421"))
-    r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
-    assert r["type"] is FlowResultType.FORM and r["step_id"] == "user"  # defaults screen
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
-    assert r["type"] is FlowResultType.MENU
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"next_step_id": "manual"})
-    aioclient_mock.get(URL.format("999"), json={})
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"tpc_codes": "999"})
-    assert r["errors"] == {"base": "tpc_not_found"}
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"tpc_codes": "99900421"})
-    assert r["type"] is FlowResultType.FORM and r["step_id"] == "stop_details"
-    opts = r["data_schema"].schema["lines"].config["options"]  # lijnen live uit OVapi
-    assert [o["value"] for o in opts] == ["34", "74"] and opts[1]["label"] == "74 → Station Centraal"
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"name": "", "lines": ["74", "34"], "extra_lines": "350"})
-    assert r["type"] is FlowResultType.CREATE_ENTRY
-    stop = r["data"]["stops"][0]
-    assert stop["name"] == "Voorbeeldstad, Voorbeeldlaan" and stop["tpc_codes"] == ["99900421"] and stop["lines"] == ["74", "34", "350"]
-    assert stop["lat"] == 52.08 and stop["lon"] == 4.25
-
-
-DEFAULTS = {
-    "default_schedule": "never",
-    "default_radius": 500,
-    "default_refresh_on_approach": True,
-    "default_approach_only": True,
-    "default_zone_interval": "every_5_min",
-    "default_zone_stop_after": "30_min",
+SETTINGS_SECTIONS = {
+    "follow": {"persons": [], "ignore_activities": ["in_vehicle", "on_bicycle"]},
+    "presence": {"radius": 500, "zone_cooldown": 15},
+    "workdays": {},
+    "display": {"stale_hours": 12, "delay_event_minutes": 5},
+    "protection": {"max_errors": 2, "api_max_errors": 5, "api_spacing": 3},
 }
 
 
 def settings_input(**over):
-    """Input of the Settings step (sections included)."""
-    defaults = {**DEFAULTS, "apply_existing": False, **over.pop("defaults", {})}
-    protection = {"max_errors": 5, "api_max_errors": 10, "api_spacing": 3, **over.pop("protection", {})}
-    return {
-        "persons": [],
-        "zone_cooldown": 15,
-        "stale_hours": 12,
-        "defaults": defaults,
-        "protection": protection,
-        **over,
-    }
+    """Input of the Settings step; ``over`` holds changes per section."""
+    return {name: {**fields, **over.get(name, {})} for name, fields in SETTINGS_SECTIONS.items()}
 
 
 async def test_options_settings_and_remove(hass, aioclient_mock):
@@ -161,8 +127,8 @@ async def test_options_settings_and_remove(hass, aioclient_mock):
     await setup(hass, e)
     r = await hass.config_entries.options.async_init(e.entry_id)
     r = await hass.config_entries.options.async_configure(r["flow_id"], {"next_step_id": "settings"})
-    r = await hass.config_entries.options.async_configure(r["flow_id"], settings_input(stale_hours=6))
-    assert r["type"] is FlowResultType.CREATE_ENTRY
+    r = await hass.config_entries.options.async_configure(r["flow_id"], settings_input(display={"stale_hours": 6}))
+    assert r["type"] is FlowResultType.ABORT and r["reason"] == "settings_saved"
     await hass.async_block_till_done()
     assert e.options["stale_hours"] == 6
     r = await hass.config_entries.options.async_init(e.entry_id)
@@ -368,13 +334,13 @@ async def test_dutch_names_and_single_location_entity(hass, aioclient_mock):
     # precies één entiteit met een positie => één marker op de kaart, met het OVapi bussen en haltelogo i.p.v. initialen
     with_pos = [x for x in ids.values() if "latitude" in x.attributes]
     assert [x.entity_id for x in with_pos] == ["sensor.ovapi_voorbeeldstad_voorbeeldlaan"]
-    assert with_pos[0].attributes["entity_picture"] == "/ovapi_bus_departures_static/stop_marker.png"
+    assert with_pos[0].attributes["entity_picture"].split("?")[0] == "/ovapi_bus_departures_static/stop_live.png"
     from pathlib import Path  # noqa: PLC0415
-    assert (Path(__file__).parent.parent / "custom_components/ovapi_bus_departures/static/stop_marker.png").is_file()
-    # device info: source OVapi and NDOV
+    assert (Path(__file__).parent.parent / "custom_components/ovapi_bus_departures/static/stop_live.png").is_file()
+    # device info: what it is and who makes it
     dev = find_device(hass, "99900421")
-    assert dev.manufacturer == "OVapi and NDOV" and dev.model == "OVapi bus departures"
-    assert dev.sw_version == "1.2.1"
+    assert dev.manufacturer == "GruttePier013" and dev.model == "Public Transport timetables (OV-api)"
+    assert dev.sw_version == "1.3.0"
 
 
 async def test_map_logo_can_be_switched_off(hass, aioclient_mock):
@@ -423,23 +389,9 @@ def test_display_name_dedupes_town():
 
 
 
-async def test_edit_details_offers_live_lines_and_back(hass, aioclient_mock):
-    aioclient_mock.get(URL.format("99900421"), json=passes("99900421"))
-    e = entry([{"tpc_codes": ["99900421"], "name": "K", "lines": ["350"]}])
-    await setup(hass, e)
-    r = await hass.config_entries.options.async_init(e.entry_id)
-    r = await hass.config_entries.options.async_configure(r["flow_id"], {"next_step_id": "edit_stop"})
-    r = await hass.config_entries.options.async_configure(r["flow_id"], {"stop": "99900421"})
-    assert r["step_id"] == "edit_details"
-    values = [o["value"] for o in r["data_schema"].schema["lines"].config["options"]]
-    assert values == ["34", "74", "350"]  # live lijnen + al gekozen lijn
-    r = await hass.config_entries.options.async_configure(r["flow_id"], {"name": "K", "tpc_codes": "99900421", "lines": ["74"], "extra_lines": ""})
-    assert r["type"] is FlowResultType.CREATE_ENTRY and e.options["stops"][0]["lines"] == ["74"]
-
-
 # ------------------------------------------------------------------ configflow: NDOV-haltebestand, voortgang, checkboxes
 
-NDOV = "http://data.ndovloket.nl/haltes"
+NDOV = "https://data.ndovloket.nl/haltes"
 
 
 def _isolate_cache(hass, tmp_path):
@@ -483,158 +435,6 @@ def _mock_live(aioclient_mock):
     aioclient_mock.get(re.compile(r"https://v0\.ovapi\.nl/tpc/.*"), json=live)
 
 
-async def _advance_to_form(hass, r, phases=None):
-    for _ in range(12):
-        if r["type"] is FlowResultType.SHOW_PROGRESS:
-            if phases is not None:
-                phases.append(r["progress_action"])
-            await hass.async_block_till_done()
-        elif r["type"] is not FlowResultType.SHOW_PROGRESS_DONE:
-            break
-        r = await hass.config_entries.flow.async_configure(r["flow_id"])
-    return r
-
-
-async def _open_search(hass):
-    r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
-    assert r["type"] is FlowResultType.FORM and r["step_id"] == "user"  # defaults screen
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
-    return await hass.config_entries.flow.async_configure(r["flow_id"], {"next_step_id": "search"})
-
-
-ZONE = {"latitude": 52.08, "longitude": 4.25, "radius": 250}
-
-
-async def test_flow_downloads_unpacks_and_lists_stops(hass, aioclient_mock, tmp_path):
-    from homeassistant.helpers.selector import LocationSelector  # noqa: PLC0415
-    hass.config.language = "nl"
-    _isolate_cache(hass, tmp_path)
-    _mock_ndov(aioclient_mock)
-    _mock_live(aioclient_mock)
-    events = async_capture_events(hass, "data_entry_flow_progress_update")
-    r = await _open_search(hass)
-    # kaart bovenaan, daaronder adres en coördinaten; de kaartkiezer heeft een sleepbare straal
-    fields = list(r["data_schema"].schema)
-    assert [str(k) for k in fields] == ["place", "location", "modes"]  # adres/plaatsnaam boven de kaart
-    assert isinstance(r["data_schema"].schema[fields[1]], LocationSelector)
-    assert r["data_schema"].schema[fields[1]].config["radius"] is True
-    assert fields[1].description["suggested_value"]["radius"] == 250
-
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"location": ZONE})
-    # download en uitpakken elk met een eigen voortgangsring (een stap die al klaar is, slaat Home Assistant soms over)
-    assert r["type"] is FlowResultType.SHOW_PROGRESS and r["progress_action"] in ("download", "unpack")
-    phases: list[str] = []
-    r = await _advance_to_form(hass, r, phases)
-    assert set(phases) <= {"download", "unpack", "load_stops"}
-
-    # direct een lijst met checkboxes (één per halte); geen kaartje, geen apart overzicht meer
-    assert r["step_id"] == "select_stop" and "overview" not in r["description_placeholders"]
-    ph = r["description_placeholders"]
-    assert ph["count"] == "3" and "1 haltes zonder live gegevens" in ph["notices"]
-    fields = r["data_schema"].schema
-    assert [str(k) for k in fields] == ["stop_1", "stop_2", "stop_3"]  # alleen de checkboxen; de rest staat in een eigen stap
-    assert all(k.default() is False for k in fields)
-    # checkbox = halte, TPC, afstand | windrichting (vaste woorden uit de vertaling); eronder de vertrektijden per lijn
-    names = [ph[f"stop_{i}_name"] for i in (1, 2, 3)]
-    tpcs = [ph[f"stop_{i}_tpc"] for i in (1, 2, 3)]
-    rows = [ph[f"stop_{i}_rows"] for i in (1, 2, 3)]
-    i_first = next(i for i, t in enumerate(tpcs) if t == "99900411, 99900451")
-    i_other = next(i for i, t in enumerate(tpcs) if t == "99900412")
-    assert re.fullmatch(r"\d+\.\d", ph[f"stop_{i_first + 1}_km"]) and ph[f"stop_{i_first + 1}_compass"] == " | ZW ↙"
-    assert rows[i_first].startswith("- 🚌 **74** → Station Centraal · 14:07")
-    assert "- 🚌 **73** → Voorbeeldstad Centrum · 14:09" in rows[i_first]  # beide vervoerders op dezelfde paal samengevoegd
-    assert "NO ↗" in ph[f"stop_{i_other + 1}_compass"] and "- 🚌 **74** → Noordstad · 14:12" in rows[i_other]  # overkant = eigen richting
-    assert any("Voorbeeldweg" in n for n in names)
-
-    # beide richtingen van de Voorbeeldlaan aanvinken, met richting in de naam -> twee apparaten
-    r = await hass.config_entries.flow.async_configure(
-        r["flow_id"], {f"stop_{i_first + 1}": True, f"stop_{i_other + 1}": True})
-    assert r["step_id"] == "extra_options"
-    assert [str(k) for k in r["data_schema"].schema] == ["direction_in_name", "stale_hours", "refresh_ndov"]
-    # label van het ouderdomsvinkje: ouderdom volgens de datumstempel van het bestand
-    assert (r["description_placeholders"]["ndov_days"], r["description_placeholders"]["ndov_date"]) == ("0", "2026-10-22")
-    defaults = {str(k): k.default() for k in r["data_schema"].schema}
-    assert defaults["direction_in_name"] is True and defaults["refresh_ndov"] is False  # richting in de naam standaard aan
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"direction_in_name": True, "stale_hours": 12})
-    assert r["step_id"] == "stop_details" and r["description_placeholders"]["progress"] == "Richting 1 van 2"
-    assert r["description_placeholders"]["direction"].startswith("74 → Station Centraal")
-    hass.config.language = "en"  # the progress text follows the language of Home Assistant
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"name": "", "lines": [], "extra_lines": ""})
-    assert r["description_placeholders"]["progress"] == "Direction 2 of 2"
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"name": "", "lines": ["74"], "extra_lines": ""})
-    first_stop, second_stop = sorted(r["data"]["stops"], key=lambda x: x["tpc_codes"])
-    assert first_stop["name"] == "Voorbeeldstad, Voorbeeldlaan to Station Centraal"  # afgekort: ' to '
-    assert first_stop["tpc_codes"] == ["99900411", "99900451"] and first_stop["stop_code"] == "NL:Q:99900411"
-    assert second_stop["name"] == "Voorbeeldstad, Voorbeeldlaan to Noordstad" and second_stop["lines"] == ["74"]
-    assert second_stop["tpc_codes"] == ["99900412"] and second_stop["distance_m"] > 1_000_000  # afstand tot huis (testhuis ligt ver weg)
-
-    # alleen NDOV Loket en OVapi-TPC's: geen GTFS, haltegebiedenlijst of kaarttegels
-    urls = [str(call[1]) for call in aioclient_mock.mock_calls]
-    assert all(("ndovloket.nl" in u) or ("v0.ovapi.nl/tpc/" in u) for u in urls)
-    # elke fase begon bij 0 % en eindigde op 100 %
-    values = [e.data["progress"] for e in events]
-    assert values.count(0.0) >= 3 and values.count(1.0) >= 3
-    # de index blijft bewaard (.storage), de grote downloads zijn opgeruimd
-    assert (tmp_path / "chb_index.json").exists() and not (tmp_path / "chb.xml.gz").exists()
-
-
-async def test_flow_skips_download_when_index_is_fresh(hass, aioclient_mock, tmp_path):
-    api = _isolate_cache(hass, tmp_path)
-    (tmp_path / "c.gz").write_bytes(gz(chb_xml()))
-    chb.build_index(tmp_path / "c.gz", None, api.index_path)
-    _mock_live(aioclient_mock)
-    r = await _open_search(hass)
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"location": ZONE})
-    phases: list[str] = []
-    r = await _advance_to_form(hass, r, phases)
-    assert phases in ([], ["load_stops"]) and r["step_id"] == "select_stop"
-    assert not any("ndovloket" in str(call[1]) for call in aioclient_mock.mock_calls)
-
-
-async def test_flow_download_failure_aborts_or_uses_stale_index(hass, aioclient_mock, tmp_path):
-    api = _isolate_cache(hass, tmp_path)
-    aioclient_mock.get("https://data.ndovloket.nl/haltes/", status=503)
-    aioclient_mock.get("http://data.ndovloket.nl/haltes/", status=503)
-    _mock_live(aioclient_mock)
-    # zonder index: afbreken met een duidelijke melding
-    r = await _open_search(hass)
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"location": ZONE})
-    r = await _advance_to_form(hass, r)
-    assert r["type"] is FlowResultType.ABORT and r["reason"] == "chb_failed"
-    # met een verouderde index: toch doorgaan met de oude gegevens
-    (tmp_path / "c.gz").write_bytes(gz(chb_xml()))
-    chb.build_index(tmp_path / "c.gz", None, api.index_path)
-    old = time.time() - 30 * 24 * 3600
-    os.utime(api.index_path, (old, old))
-    r = await _open_search(hass)
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"location": ZONE})
-    calls_before = aioclient_mock.call_count
-    r = await _advance_to_form(hass, r)
-    assert r["step_id"] == "select_stop" and [str(k) for k in r["data_schema"].schema][:3] == ["stop_1", "stop_2", "stop_3"]
-    assert any("ndovloket" in str(c[1]) for c in aioclient_mock.mock_calls[:calls_before])  # download is wél geprobeerd
-
-
-async def test_flow_zone_precedence_radius_clamp_and_no_stops(hass, monkeypatch, tmp_path):
-    api = _isolate_cache(hass, tmp_path)
-    (tmp_path / "c.gz").write_bytes(gz(chb_xml()))
-    chb.build_index(tmp_path / "c.gz", None, api.index_path)
-    seen = []
-
-    async def fake_candidates(lat, lon, radius, tz, now, progress=None, modes=("bus",)):
-        seen.append((lat, lon, radius))
-        return [], 0
-
-    monkeypatch.setattr(api, "async_candidates", fake_candidates)
-    flow = hass.config_entries.flow
-    r = await _open_search(hass)
-    # de straal komt uit de kaartkiezer en wordt begrensd (50–5000 m)
-    for given, expected in ((400, 400), (10, 50), (99999, 5000)):
-        r = await flow.async_configure(
-            r["flow_id"], {"location": {**ZONE, "radius": given}})
-        r = await _advance_to_form(hass, r)
-        assert r["type"] is FlowResultType.ABORT and r["reason"] == "no_stops"
-        assert seen[-1] == (52.08, 4.25, expected)
-        r = await _open_search(hass)
 
 
 async def test_candidates_live_validation_and_other_side_of_street(hass, aioclient_mock, tmp_path):
@@ -645,7 +445,8 @@ async def test_candidates_live_validation_and_other_side_of_street(hass, aioclie
     _mock_live(aioclient_mock)
     found, skipped = await api.async_candidates(52.08, 4.25, 60, dt_util.DEFAULT_TIME_ZONE, dt_util.now())
     # in de zone: 411 en 777 (geen live gegevens -> overgeslagen); de overkant (412) gaat mee
-    assert [c["quay"] for c in found] == ["NL:Q:99900411", "NL:Q:99900412"] and skipped == 1
+    assert [c["quay"] for c in found] == ["NL:Q:99900411", "NL:Q:99900412"]
+    assert len(skipped) == 1 and skipped[0]["failed"] is False and skipped[0]["mode"] == "bus"
     assert found[0]["tpc_codes"] == ["99900411", "99900451"] and set(found[0]["lines"]) == {"34", "73", "74"}
     assert found[0]["destination"] == "Station Centraal" and found[1]["destination"] == "Noordstad"
     assert found[1]["distance_m"] > 60 and found[0]["bearing"] == 225
@@ -678,88 +479,16 @@ async def test_missing_assignment_table_falls_back_to_quay_number(hass, aioclien
     assert quays["NL:Q:99900411"]["tpc_candidates"] == ["99900411"]  # zonder verwijstabel: het quaynummer
 
 
-async def test_results_step_offers_ndov_refresh_and_flags_missing_departures(hass, aioclient_mock, tmp_path):
-    """Vraag in de lijst om het haltebestand te verversen: terug naar stap 1 (downloaden) met dezelfde zone."""
-    hass.config.language = "nl"
-    api = _isolate_cache(hass, tmp_path)
-    (tmp_path / "c.gz").write_bytes(gz(chb_xml()))
-    chb.build_index(tmp_path / "c.gz", None, api.index_path, source_date="2026-10-01")  # vers genoeg, geen download
-    _mock_ndov(aioclient_mock)
-    live = {"99900411": _tpc("Hoofdlaan", 52.0801, 4.2501, {})}  # bekend bij OVapi, maar geen vertrekken
-    aioclient_mock.get(re.compile(r"https://v0\.ovapi\.nl/tpc/.*"), json=live)
-    r = await _open_search(hass)
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"location": ZONE})
-    phases: list[str] = []
-    r = await _advance_to_form(hass, r, phases)
-    assert phases in ([], ["load_stops"]) and not any("ndovloket" in str(c[1]) for c in aioclient_mock.mock_calls)
-    ph = r["description_placeholders"]
-    assert ph["stop_1_rows"] == "⚠️ –"
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"stop_1": True})
-    assert r["step_id"] == "extra_options"
-    assert (r["description_placeholders"]["ndov_days"], r["description_placeholders"]["ndov_date"]) == ("20", "2026-10-01")
-    # opnieuw downloaden aanvinken -> download en uitpakken draaien opnieuw, daarna weer dezelfde lijst
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"refresh_ndov": True})
-    phases = []
-    r = await _advance_to_form(hass, r if r["type"] is not FlowResultType.SHOW_PROGRESS else r, phases)
-    assert r["step_id"] == "select_stop"
-    assert any("ndovloket" in str(c[1]) for c in aioclient_mock.mock_calls)
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"stop_1": True})
-    assert r["description_placeholders"]["ndov_date"] == "2026-10-22" and r["description_placeholders"]["ndov_days"] == "0"
-    assert api._source_date == "2026-10-22"
-
-
-def test_checkbox_translations_cover_every_possible_stop():
-    import json  # noqa: PLC0415
-    from pathlib import Path  # noqa: PLC0415
-
-    from custom_components.ovapi_bus_departures.const import PREVIEW_MAX_STOPS  # noqa: PLC0415
-    base = Path(__file__).parent.parent / "custom_components/ovapi_bus_departures/translations"
-    for lang in ("nl", "en"):
-        d = json.loads((base / f"{lang}.json").read_text(encoding="utf-8"))
-        for flow in ("config", "options"):
-            step = d[flow]["step"]["select_stop"]
-            for i in range(1, PREVIEW_MAX_STOPS + 1):
-                label, info = step["data"][f"stop_{i}"], step["data_description"][f"stop_{i}"]
-                assert all(f"{{stop_{i}_{k}}}" in label for k in ("name", "tpc", "km", "compass"))  # halte, TPC, afstand, windrichting
-                assert f"{{stop_{i}_rows}}" in info  # vertrektijden eronder
-            extra = d[flow]["step"]["extra_options"]
-            assert "{ndov_days}" in extra["data"]["refresh_ndov"] and "{ndov_date}" in extra["data"]["refresh_ndov"]
-            assert extra["data"]["direction_in_name"] and extra["data_description"]["refresh_ndov"]
-            assert "{count}" in step["description"] and "{notices}" in step["description"]
-            assert " to " in extra["data"]["direction_in_name"] or " to " in extra["data_description"]["direction_in_name"]
-
-
-async def test_names_without_direction_by_default_and_compass_when_duplicate(hass, aioclient_mock, tmp_path):
-    """Standaard staat er geen richting in de naam; dubbele namen worden op windrichting onderscheiden."""
-    hass.config.language = "nl"
-    api = _isolate_cache(hass, tmp_path)
-    (tmp_path / "c.gz").write_bytes(gz(chb_xml()))
-    (tmp_path / "p.gz").write_bytes(gz(psa_xml()))
-    chb.build_index(tmp_path / "c.gz", tmp_path / "p.gz", api.index_path)
-    _mock_live(aioclient_mock)
-    r = await _open_search(hass)
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"location": ZONE})
-    r = await _advance_to_form(hass, r)
-    ph = r["description_placeholders"]
-    both = [i for i in (1, 2, 3) if "Voorbeeldlaan" in ph[f"stop_{i}_name"]]
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {f"stop_{i}": True for i in both})
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {})  # extra opties: alles standaard
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"name": "", "lines": [], "extra_lines": ""})
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"name": "", "lines": [], "extra_lines": ""})
-    assert sorted(x["name"] for x in r["data"]["stops"]) == ["Voorbeeldstad, Voorbeeldlaan to Noordstad", "Voorbeeldstad, Voorbeeldlaan to Station Centraal"]
-    assert all(" to " in x["name"] for x in r["data"]["stops"])  # richting in de naam staat standaard aan
-
-
 def test_brand_logos_are_transparent_with_rounded_corners():
     from pathlib import Path  # noqa: PLC0415
 
     from PIL import Image  # noqa: PLC0415
     brand = Path(__file__).parent.parent / "custom_components/ovapi_bus_departures/brand"
-    for name in ("icon", "icon@2x", "logo", "logo@2x", "dark_logo", "dark_logo@2x"):
+    for name in ("icon", "icon@2x", "dark_icon", "dark_icon@2x", "logo", "logo@2x", "dark_logo", "dark_logo@2x"):
         im = Image.open(brand / f"{name}.png").convert("RGBA")
         assert im.getpixel((0, 0))[3] == 0 and im.getpixel((im.width - 1, im.height - 1))[3] == 0
         assert im.getpixel((im.width // 2, im.height // 2))[3] > 0 or im.getpixel((im.width // 2, im.height // 3))[3] > 0
-        assert min(im.size) in (256, 512) and (name.startswith("icon") is False or im.width == im.height)
+        assert min(im.size) in (256, 512) and ("icon" not in name or im.width == im.height)
         assert (min(im.size) == 512) == name.endswith("@2x")
 
 
@@ -786,7 +515,7 @@ async def test_stale_data_service_and_zone_stop(hass, aioclient_mock, freezer):
     for k, icon in (("location", "mdi:map-marker-off"), ("departures", "mdi:sync-off"), ("lines", "mdi:sync-off")):
         st = hass.states.get(ids[k])
         assert st.state == "Refresh data" and st.attributes["icon"] == icon
-    assert hass.states.get(ids["location"]).attributes["entity_picture"].endswith("/stop_unknown.png")
+    assert hass.states.get(ids["location"]).attributes["entity_picture"].split("?")[0].endswith("/stop_no_info.png")
     # service zonder doel vernieuwt alles en haalt de gegevens weer op
     await hass.services.async_call(DOMAIN, "refresh", {}, blocking=True)
     assert hass.states.get(ids["departures"]).state != "Refresh data"
@@ -811,7 +540,7 @@ async def test_stale_timeout_is_configurable(hass, aioclient_mock, freezer):
     await hass.config_entries.async_setup(e.entry_id)
     await hass.async_block_till_done()
     eid = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, "99900421_location")
-    assert hass.states.get(eid).attributes["entity_picture"].endswith("/stop_marker.png")
+    assert hass.states.get(eid).attributes["entity_picture"].split("?")[0].endswith("/stop_live.png")
     freezer.tick(timedelta(hours=2, minutes=1))
     async_fire_time_changed(hass, dt_util.utcnow())
     await hass.async_block_till_done()

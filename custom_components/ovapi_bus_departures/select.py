@@ -6,7 +6,7 @@ from typing import Any
 from homeassistant.components.select import SelectEntity
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from .const import (
@@ -30,10 +30,11 @@ from .sensor import DutchBusEntity
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: DutchBusConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant, entry: DutchBusConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
+    groups = entry.runtime_data.groups
     for c in entry.runtime_data.coordinators.values():
-        async_add_entities([RefreshSchedule(c), ZoneRefreshFrequency(c), ZoneStopAfter(c)])
+        async_add_entities([RefreshSchedule(c), ZoneRefreshFrequency(c), ZoneStopAfter(c)], config_subentry_id=groups.get(c.key))
 
 
 class RefreshSchedule(DutchBusEntity, SelectEntity, RestoreEntity):

@@ -10,8 +10,13 @@ DEFAULTS: dict[str, str] = {
     "no_buses": "No departures",
     "refresh_data": "Refresh data",
     "none": "None",
+    "stop_closed": "Closed",
+    "stop_closed_until": "Closed until {date}",
+    "months": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec",
     "line_short": "Line {line}",
     "line_at": "Line {line} at {time}",
+    "timetable_next": "{time} (Line {line}, timetable)",
+    "timetable_later": "{day}/{month} {time} (Line {line}, timetable)",
     "explain_refresh_on_approach": (
         "On: as soon as a followed person enters the zone radius of this stop, the departures are refreshed "
         "right away (then at the refresh frequency in zone). If the stop is inside the Home Assistant home zone "

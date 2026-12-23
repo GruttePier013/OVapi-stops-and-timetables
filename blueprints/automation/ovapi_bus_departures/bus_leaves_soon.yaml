@@ -2,9 +2,9 @@ blueprint:
   name: OVapi - notify when the bus leaves soon
   description: >
     Sends a notification when the next departure of a stop is at most the chosen number of minutes away.
-    It fires once when the time drops below the limit (not every minute). Use a live-only setup
-    (Configure -> Settings -> "Only live departures count as next departure") if you only want to be
-    warned for buses that are really driving.
+    It fires once when the time drops below the limit (not every minute). Without live departures the
+    planned time counts. Only want to be warned for buses that are really driving? Add the extra
+    condition "state, attribute live is true" for the same sensor.
   domain: automation
   author: GruttePier013
   source_url: https://github.com/GruttePier013/OVapi-stops-and-timetables/blob/main/blueprints/automation/ovapi_bus_departures/bus_leaves_soon.yaml

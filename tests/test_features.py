@@ -21,14 +21,14 @@ def eid(hass, key, domain="sensor", code="99900421"):
     return er.async_get(hass).async_get_entity_id(domain, DOMAIN, f"{code}_{key}")
 
 
-async def test_no_buses_at_all_jumps_to_data_vernieuwen(hass, aioclient_mock):
+async def test_no_buses_at_all_is_unknown(hass, aioclient_mock):
     aioclient_mock.get(URL.format("99900421"), json={"99900421": {"Stop": {}, "Passes": {}}})
     await setup(hass, entry([{"tpc_codes": ["99900421"], "name": "K", **LOC}]))
     loc = hass.states.get(eid(hass, "location"))
-    assert loc.state == "Refresh data" and loc.attributes["entity_picture"].endswith("/stop_unknown.png")
+    # OVapi answered and there was nothing: refreshing again does not help
+    assert loc.state == "unknown" and loc.attributes["entity_picture"].split("?")[0].endswith("/stop_no_info.png")
     assert loc.attributes["icon"] == "mdi:map-marker-off"
-    # tekstsensoren houden hun eigen lege-status
-    assert hass.states.get(eid(hass, "departures")).state == "No departures"
+    assert hass.states.get(eid(hass, "departures")).state == "unknown"
     assert hass.states.get(eid(hass, "lines")).state == "None"
 
 
@@ -154,10 +154,10 @@ async def test_diagnostics_redacts_locations(hass, aioclient_mock):
     e = entry([{"tpc_codes": ["99900421"], "name": "K", **LOC}])
     await setup(hass, e)
     diag = await async_get_config_entry_diagnostics(hass, e)
-    stop = diag["stops"]["99900421"]
-    assert stop["config"]["lat"] == "**REDACTED**" and stop["departures_in_view"] == 2
+    stop = diag["stops"]["stop 1"]
+    assert "lat" not in stop["config"] and stop["config"]["has_location"] and stop["departures_in_view"] == 2
     assert stop["health"]["consecutive_errors"] == 0 and stop["health"]["stale"] is False
-    assert stop["raw_response"]["99900421"]["Passes"]  # raw OVapi answer of this stop
+    assert stop["raw_response"]["code 1"]["Passes"]  # raw OVapi answer of this stop
 
 
 async def test_old_ndov_file_creates_repair_issue(hass):
@@ -179,15 +179,15 @@ async def test_reconfigure_edits_stop_and_reloads(hass, aioclient_mock):
     e = entry([{"tpc_codes": ["99900421"], "name": "K"}])
     await setup(hass, e)
     r = await e.start_reconfigure_flow(hass)
-    assert r["step_id"] == "edit_stop"
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"stop": "99900421"})
-    assert r["step_id"] == "edit_details"
+    assert r["step_id"] == "edit_details"  # a single stop: nothing to choose
     r = await hass.config_entries.flow.async_configure(
-        r["flow_id"], {"name": "Nieuwe naam", "tpc_codes": "99900421", "destinations": "station"})
-    assert r["type"].value == "abort" and r["reason"] == "reconfigure_successful"
+        r["flow_id"],
+        {"name": "Nieuwe naam", "use": "routine", "more": {}},
+    )
+    assert r["type"].value == "abort" and r["reason"] == "stop_saved"
     await hass.async_block_till_done()
     stop = e.options["stops"][0]
-    assert stop["name"] == "Nieuwe naam" and stop["destinations"] == ["station"]
+    assert stop["name"] == "Nieuwe naam"
 
 
 async def test_stop_on_map_is_diagnostic(hass, aioclient_mock):
@@ -207,36 +207,6 @@ async def test_zone_switch_default_off_inside_home_zone(hass, aioclient_mock):
     ]))
     assert hass.states.get(eid(hass, "refresh_on_approach", "switch", "99900421")).state == "off"
     assert hass.states.get(eid(hass, "refresh_on_approach", "switch", "99900422")).state == "on"
-
-
-async def test_place_name_recenters_map_with_2km_radius(hass, monkeypatch):
-    from homeassistant.data_entry_flow import FlowResultType  # noqa: PLC0415
-
-    from custom_components.ovapi_bus_departures.api import get_api  # noqa: PLC0415
-    calls = []
-
-    kinds = iter(["woonplaats", "weg"])
-
-    async def fake_locate(text):
-        calls.append(text)
-        return 52.1, 4.3, text, next(kinds)
-
-    monkeypatch.setattr(get_api(hass), "async_locate", fake_locate)
-    r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
-    assert r["type"] is FlowResultType.FORM and r["step_id"] == "user"  # defaults screen
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"next_step_id": "search"})
-    assert r["step_id"] == "search" and [str(k) for k in r["data_schema"].schema][0] == "place"
-    loc = {"latitude": 52.0, "longitude": 5.0, "radius": 250}
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"place": "Voorbeeldstad", "location": loc})
-    # nog niet zoeken: het formulier verschijnt opnieuw met de kaart op het centrum en 2 km radius
-    assert r["type"] is FlowResultType.FORM and r["step_id"] == "search" and calls == ["Voorbeeldstad"]
-    key = next(k for k in r["data_schema"].schema if str(k) == "location")
-    assert key.description["suggested_value"] == {"latitude": 52.1, "longitude": 4.3, "radius": 2000}
-    # straat + plaats: de pin op de straat, dichterbij (500 m)
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"place": "Voorbeeldlaan Voorbeeldstad", "location": loc})
-    key = next(k for k in r["data_schema"].schema if str(k) == "location")
-    assert calls == ["Voorbeeldstad", "Voorbeeldlaan Voorbeeldstad"] and key.description["suggested_value"]["radius"] == 500
 
 
 async def test_map_entity_named_after_stop_and_remaining_count_decreases(hass, aioclient_mock, freezer):
@@ -275,11 +245,11 @@ async def test_marker_override_and_reset(hass, aioclient_mock):
     await setup(hass, e)
 
     async def edit(extra):
-        r = await e.start_reconfigure_flow(hass)
-        r = await hass.config_entries.flow.async_configure(r["flow_id"], {"stop": "99900421"})
-        r = await hass.config_entries.flow.async_configure(
-            r["flow_id"], {"name": "K", "tpc_codes": "99900421", **extra})
-        assert r["reason"] == "reconfigure_successful"
+        r = await hass.config_entries.options.async_init(e.entry_id)
+        r = await hass.config_entries.options.async_configure(r["flow_id"], {"next_step_id": "marker"})
+        assert r["step_id"] == "marker"
+        r = await hass.config_entries.options.async_configure(r["flow_id"], extra)
+        assert r["reason"] == "marker_saved"
         await hass.async_block_till_done()
 
     await edit({"marker": {"latitude": 52.1, "longitude": 5.3}})

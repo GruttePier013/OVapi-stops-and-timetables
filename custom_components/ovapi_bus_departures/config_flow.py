@@ -1,29 +1,35 @@
-"""Config and options flow: search stops (NDOV stop file), TPC codes, edit, remove."""
+"""Config and options flow: general questions, search stops, how often to refresh, edit, remove, settings.
+
+    Setup (questions, search, map, which stop) -> Stop -> Settings -> Finish
+
+The same steps serve the first installation and *Configure*. Every screen fits without scrolling; what is rarely
+needed is under *More options*. ``flow_view.py`` draws the progress line and the summary.
+"""
 from __future__ import annotations
 
 import asyncio
 import logging
 import re
+from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING, Any, cast
 
 import voluptuous as vol
 from homeassistant import config_entries
-from homeassistant.const import CONF_NAME
+from homeassistant.const import ATTR_FRIENDLY_NAME, CONF_NAME, STATE_ON
 from homeassistant.core import callback
-from homeassistant.data_entry_flow import section
-from homeassistant.helpers import device_registry as dr
+from homeassistant.data_entry_flow import FlowResultType, section
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector, translation
 from homeassistant.util import dt as dt_util
 
-from .api import AddressNotFound, get_api
-from .chb import compass_label, compass_name
+from . import flow_view as view
+from .api import AddressNotFound, get_api, scaled
+from .back import async_register_flow
+from .chb import compass
 from .const import (
-    ADDRESS_RADIUS,
+    ACTIVITIES,
     CONF_API_MAX_ERRORS,
     CONF_API_SPACING,
-    CONF_APPLY_EXISTING,
-    CONF_AREA,
     CONF_DEFAULT_APPROACH_ONLY,
     CONF_DEFAULT_RADIUS,
     CONF_DEFAULT_REFRESH_ON_ZONE,
@@ -33,8 +39,8 @@ from .const import (
     CONF_DEFAULT_ZONE_STOP_AFTER,
     CONF_DELAY_EVENT_MIN,
     CONF_DESTINATIONS,
-    CONF_DIRECTION_IN_NAME,
-    CONF_EXTRA_LINES,
+    CONF_FOLLOW,
+    CONF_IGNORE_ACTIVITIES,
     CONF_LINE_SENSORS,
     CONF_LINES,
     CONF_LIVE_ONLY,
@@ -45,20 +51,19 @@ from .const import (
     CONF_MAX_ERRORS,
     CONF_MINUTE_UPDATES,
     CONF_MODES,
+    CONF_ORIGIN,
     CONF_PERSONS,
-    CONF_PLACE,
-    CONF_PROFILE,
     CONF_REFRESH_NDOV,
-    CONF_SECTION_DEFAULTS,
     CONF_SECTION_PROTECTION,
+    CONF_SETTINGS,
     CONF_STALE_HOURS,
     CONF_STOPS,
-    CONF_TPC_CODES,
     CONF_WORKDAY_ENTITY,
     CONF_ZONE_COOLDOWN,
     DEFAULT_DELAY_EVENT_MIN,
+    DEFAULT_IGNORE_ACTIVITIES,
     DEFAULT_LINE_SENSORS,
-    DEFAULT_MODES,
+    DEFAULT_PROXIMITY_RADIUS,
     DEFAULT_RADIUS,
     DEFAULT_STALE_HOURS,
     DEFAULT_ZONE_COOLDOWN,
@@ -69,123 +74,124 @@ from .const import (
     MODES,
     NAME,
     OBSOLETE_OPTIONS,
+    OLD_NAMES,
     PLACE_RADIUS,
     PREVIEW_MAX_STOPS,
-    STREET_RADIUS,
 )
 from .defaults import get_defaults, get_protection
-from .parser import clean_town, distance_m, parse_codes, parse_lines, sort_lines
-from .profiles import EDIT_STOP_PROFILES, NEW_STOP_PROFILES, PROFILE_DEFAULT, PROFILE_KEEP, profile_values
+from .groups import province_at
+from .language import async_screen_language
+from .parser import clean_town, distance_m, parse_codes, parse_lines, sort_lines, sorted_lines
+from .privacy import error_details
+from .profiles import BOARD, CUSTOM, OCCASIONAL, ROUTINE, USES, settings_of, stop_defaults, use_of
+from .proximity import in_home_zone
 from .schedules import SCHEDULES, ZONE_INTERVALS, ZONE_STOP_AFTER
+from .static_files import async_register_static
 from .stops import get_stops, stop_key
 
 _LOGGER = logging.getLogger(__name__)
 
+# Fields that only exist in the flow
+CONF_QUERY = "query"
+CONF_MAP = "map"
+CONF_MORE = "more"
 CONF_STOP = "stop"
 CONF_REMOVE = "remove"
+CONF_USE = "use"
+CONF_HIDDEN = "hidden"
+CONF_NEXT = "next"
+SEARCH_AGAIN, SKIP_UNUSED, ADD_ANYWAY = "search_again", "skip_unused", "add_anyway"
+CONF_ZONE = "zone"
+CONF_INTERVAL = "interval"
+CONF_APPROACH = "approach"
+CONF_STOP_AFTER = "stop_after"
+CONF_EMPTY = "empty"
+CONF_SCHEDULE = "schedule"
+CONF_RADIUS = "radius"
+CONF_PRESENCE = "presence"
+CONF_WORKDAYS = "workdays"
+CONF_DISPLAY = "display"
 
-
-
-MODE_LABELS = {"bus": "Bus", "tram": "Tram", "metro": "Metro", "boat": "Veerboot"}
-
-
-def _search_schema() -> vol.Schema:
-    return vol.Schema(
-        {
-            # 0. Place name: the map jumps to the centre of that place (after Enter/Save of this field)
-            vol.Optional(CONF_PLACE): str,
-            # 1. The map picker is at the top: a pin with a draggable search circle. Below the map
-            #    Home Assistant itself shows the latitude/longitude and radius fields; they follow the pin.
-            vol.Required(CONF_LOCATION): selector.LocationSelector(
-                selector.LocationSelectorConfig(radius=True, icon="mdi:bus-stop")
-            ),
-            # 2. Below that an optional address or coordinates (these take precedence over the pin).
-            # 3. Which transport types (bus only by default)
-            vol.Optional(CONF_MODES, default=DEFAULT_MODES): _select(
-                [{"label": label, "value": mode} for mode, label in MODE_LABELS.items()], multiple=True
-            ),
-        }
-    )
+EXAMPLE_ADDRESS = "Neude, Utrecht"  # shown when the home address is not known
+EXAMPLE_PLACE = (52.0929, 5.1184)
+MAX_PLACES = 12  # groups when choosing a stop; the translations have a title for each
+# The position Home Assistant starts with before someone sets their home (onboarding map: Amsterdam)
+UNSET_LOCATIONS = ((0.0, 0.0), (52.3731339, 4.8903147))
+PROGRESS_AFTER_S = 1.0  # work that is done sooner gets no progress screen
+PROGRESS_SETTLE_S = 1.0
 
 
 def _select(
-    options: list[dict[str, str]], multiple: bool = False, checkboxes: bool | None = None
+    options: list[dict[str, str]], multiple: bool = False, listing: bool = True, custom: bool = False
 ) -> selector.SelectSelector:
-    listing = multiple if checkboxes is None else checkboxes
+    """Tick boxes or radio buttons (``listing``), or a dropdown whose choices become chips."""
     return selector.SelectSelector(
         selector.SelectSelectorConfig(
             options=cast("list[selector.SelectOptionDict]", options),
             multiple=multiple,
+            custom_value=custom,
             mode=selector.SelectSelectorMode.LIST if listing else selector.SelectSelectorMode.DROPDOWN,
         )
     )
 
 
-def _translated_select(options: list[str], key: str) -> selector.SelectSelector:
+def _chips(options: tuple[str, ...], key: str) -> selector.SelectSelector:
+    """Several choices with translated names, shown as chips."""
     return selector.SelectSelector(
-        selector.SelectSelectorConfig(options=options, mode=selector.SelectSelectorMode.DROPDOWN, translation_key=key)
+        selector.SelectSelectorConfig(
+            options=list(options), multiple=True, mode=selector.SelectSelectorMode.DROPDOWN, translation_key=key
+        )
     )
 
 
-def _defaults_fields(values: dict[str, Any]) -> dict[Any, Any]:
-    """The single defaults screen (same fields at install time and in Settings)."""
-    d = get_defaults(values)
+def _number(minimum: float, maximum: float, step: float = 1, unit: str | None = None) -> selector.NumberSelector:
+    return selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=minimum,
+            max=maximum,
+            step=step,
+            mode=selector.NumberSelectorMode.BOX,
+            **({"unit_of_measurement": unit, "translation_key": "unit"} if unit else {}),
+        )
+    )
+
+
+EVERYONE = "everyone"  # a choice on the screens only: what is stored is an empty list
+
+
+def _picked_persons(value: Iterable[str] | None) -> list[str]:
+    """Without anyone in particular it is everyone; with someone next to 'Everyone', that one is what was meant."""
+    return [person for person in value or [] if person != EVERYONE]
+
+
+def _meters() -> selector.NumberSelector:
+    return _number(MIN_RADIUS, MAX_RADIUS, 50, "m")
+
+
+def _clamp_radius(value: Any, fallback: int) -> int:
+    try:
+        return int(min(max(float(value), MIN_RADIUS), MAX_RADIUS))
+    except (TypeError, ValueError):
+        return fallback
+
+
+def _presence_fields(options: dict[str, Any]) -> dict[Any, Any]:
+    """During which activities of the companion app someone does not count as near (general questions and settings)."""
     return {
-        vol.Required(CONF_DEFAULT_SCHEDULE, default=d[CONF_DEFAULT_SCHEDULE]): _translated_select(
-            list(SCHEDULES), "refresh_schedule"
-        ),
-        vol.Required(
-            CONF_DEFAULT_REFRESH_WHEN_EMPTY, default=d[CONF_DEFAULT_REFRESH_WHEN_EMPTY]
-        ): selector.BooleanSelector(),
-        vol.Required(CONF_DEFAULT_RADIUS, default=d[CONF_DEFAULT_RADIUS]): selector.NumberSelector(
-            selector.NumberSelectorConfig(
-                min=MIN_RADIUS, max=MAX_RADIUS, step=50, unit_of_measurement="m", mode=selector.NumberSelectorMode.BOX
-            )
-        ),
-        vol.Required(CONF_DEFAULT_REFRESH_ON_ZONE, default=d[CONF_DEFAULT_REFRESH_ON_ZONE]): selector.BooleanSelector(),
-        vol.Required(CONF_DEFAULT_APPROACH_ONLY, default=d[CONF_DEFAULT_APPROACH_ONLY]): selector.BooleanSelector(),
-        vol.Required(CONF_DEFAULT_ZONE_INTERVAL, default=d[CONF_DEFAULT_ZONE_INTERVAL]): _translated_select(
-            list(ZONE_INTERVALS), "zone_refresh"
-        ),
-        vol.Required(CONF_DEFAULT_ZONE_STOP_AFTER, default=d[CONF_DEFAULT_ZONE_STOP_AFTER]): _translated_select(
-            list(ZONE_STOP_AFTER), "zone_stop_after"
-        ),
+        vol.Optional(
+            CONF_IGNORE_ACTIVITIES, default=list(options.get(CONF_IGNORE_ACTIVITIES, DEFAULT_IGNORE_ACTIVITIES))
+        ): _chips(ACTIVITIES, "activity"),
     }
 
 
 def _protection_fields(values: dict[str, Any]) -> dict[Any, Any]:
     """Error protection: pause a stop / the API after repeated errors, spacing between API calls."""
     p = get_protection(values)
-
-    def number(minimum: float, maximum: float, step: float, unit: str | None = None) -> selector.NumberSelector:
-        return selector.NumberSelector(
-            selector.NumberSelectorConfig(
-                min=minimum,
-                max=maximum,
-                step=step,
-                mode=selector.NumberSelectorMode.BOX,
-                **({"unit_of_measurement": unit} if unit else {}),
-            )
-        )
-
     return {
-        vol.Required(CONF_MAX_ERRORS, default=p[CONF_MAX_ERRORS]): number(1, 50, 1),
-        vol.Required(CONF_API_MAX_ERRORS, default=p[CONF_API_MAX_ERRORS]): number(1, 100, 1),
-        vol.Required(CONF_API_SPACING, default=p[CONF_API_SPACING]): number(0, 60, 0.5, "s"),
+        vol.Optional(CONF_MAX_ERRORS, default=p[CONF_MAX_ERRORS]): _number(1, 50),
+        vol.Optional(CONF_API_MAX_ERRORS, default=p[CONF_API_MAX_ERRORS]): _number(1, 100),
+        vol.Optional(CONF_API_SPACING, default=p[CONF_API_SPACING]): _number(0, 60, 0.5, "s"),
     }
-
-
-def _clean_defaults(values: dict[str, Any]) -> dict[str, Any]:
-    keys = (
-        CONF_DEFAULT_SCHEDULE,
-        CONF_DEFAULT_REFRESH_WHEN_EMPTY,
-        CONF_DEFAULT_RADIUS,
-        CONF_DEFAULT_REFRESH_ON_ZONE,
-        CONF_DEFAULT_APPROACH_ONLY,
-        CONF_DEFAULT_ZONE_INTERVAL,
-        CONF_DEFAULT_ZONE_STOP_AFTER,
-    )
-    return get_defaults({k: values[k] for k in keys if k in values})
 
 
 def _display_name(info: dict[str, Any] | None, fallback: str) -> str:
@@ -196,13 +202,6 @@ def _display_name(info: dict[str, Any] | None, fallback: str) -> str:
     if town and not name.casefold().startswith(town.casefold()):
         return f"{town}, {name}"
     return name
-
-
-def _candidate_name(candidate: dict[str, Any], with_direction: bool = False) -> str:
-    """'Voorbeeldstad, Markt' of, met richting, 'Voorbeeldstad, Markt to Station'."""
-    base = _display_name(candidate, f"Stop {candidate['tpc']}")
-    destination = candidate.get("destination")
-    return f"{base} to {destination}" if with_direction and destination else base
 
 
 _MARKDOWN_SPECIAL = re.compile(r"([\\`*_{}\[\]<>()#+!|~])")
@@ -217,14 +216,8 @@ def _split_list(text: str | None) -> list[str]:
     return [x.strip() for x in (text or "").split(",") if x.strip()]
 
 
-def _combine_lines(selected: list[str] | None, extra: str | None) -> list[str]:
-    return parse_lines([*(selected or []), *parse_lines(extra)])
-
-
-def _hours_selector() -> selector.NumberSelector:
-    return selector.NumberSelector(
-        selector.NumberSelectorConfig(min=1, max=168, step=1, unit_of_measurement="h", mode=selector.NumberSelectorMode.BOX)
-    )
+def _same_place(a: tuple[float, float], b: tuple[float, float]) -> bool:
+    return abs(a[0] - b[0]) < 1e-4 and abs(a[1] - b[1]) < 1e-4
 
 
 if TYPE_CHECKING:  # the mixins run inside a ConfigFlow/OptionsFlow; tell the type checker about hass, async_show_form, ...
@@ -233,27 +226,58 @@ else:
     _FlowBase = object
 
 
-class StopFlowMixin(_FlowBase):
-    """Gedeelde stappen voor config- en optionsflow."""
+# The screens for adding a stop (*custom* belongs to both adding and changing one)
+ADDING = frozenset({"general", "search", "which_stop", "select_stop", "not_in_use", "refresh"})
 
+
+class StopFlowMixin(_FlowBase):
+    """Search, choose and set up stops: shared by the first installation and *Configure*."""
+
+    _language: str | None = None
+    _typed = False  # a TPC code was typed: no list to choose from
+    _trail: list[tuple[int, str]] = []  # the screens shown so far: position on the progress line and step
     _task: asyncio.Task | None = None
-    ask_stale_hours = False
-    _candidates: list[dict[str, Any]]
-    _skipped: int = 0
-    _total: int = 0
-    _texts: dict[str, str]
-    _chb_state: str = "missing"
-    _force_download: bool = False
     _last_progress: float = -1.0
-    _queue: list[dict[str, Any]]
-    _done: list[dict[str, Any]]
-    _location: tuple[float, float]
-    _radius: int
-    _search_input: dict[str, Any] | None = None
-    _modes: list[str] = list(DEFAULT_MODES)
-    _last_place: str = ""
+    _texts: dict[str, str]
+    # search
+    _home: tuple[float, float, str] | None = None  # position and address of the Home Assistant home
+    _home_known = False
+    _query: str | None = None
+    _radius: int = DEFAULT_RADIUS
+    _modes: list[str]
+    _open_map = False  # a whole town was typed: the map is needed to say where
+    _shown_map: dict[str, float] = {}  # what the map showed, to see whether it was used
+    _typed_places: list[tuple[float, float]] = []  # where our script put the pin for a typed address
+    # What the search field said when our script last matched it with a moved pin; None = the script did nothing yet
+    _pin_texts: frozenset[str] | None = None
+    _pin: tuple[tuple[float, float], str] | None = None  # the last place of the pin with its street
+    _follows = 0  # counts the lookups of our script: only the last one counts
+    _force_download = False
+    _next_after_index: str = "resolve"
+    _error: str | None = None
     _note: str = ""
-    _picked: list[int]
+    _location: tuple[float, float]
+    _searched: str | None = None  # the query without a stop nearby: searching again keeps its location
+    _places: list[dict[str, Any]]
+    # results
+    _candidates: list[dict[str, Any]]
+    _skipped: Sequence[dict[str, Any]] = ()  # stops nearby that cannot be followed
+    _total: int = 0
+    _picked: list[str]
+    # the stops being set up, or the one being edited
+    _new: list[dict[str, Any]]
+    _refresh: dict[str, Any]  # the settings of the chosen use
+    _follow: bool
+    _persons: list[str] | None = None  # for the new stops; None: nothing chosen yet, so the general choice
+    _use: str = ROUTINE
+
+    # ------------------------------------------------------------ what the two flows fill in
+    def _options(self) -> dict[str, Any]:  # pragma: no cover - overridden
+        raise NotImplementedError
+
+    def _existing(self) -> list[dict[str, Any]]:
+        """Stops that are already there: they are not offered again."""
+        return []
 
     async def _async_finish_stops(self, stops: list[dict[str, Any]]):  # pragma: no cover - overridden
         raise NotImplementedError
@@ -266,160 +290,18 @@ class StopFlowMixin(_FlowBase):
         self._task = None
         super().async_remove()  # type: ignore[misc]
 
-    # ------------------------------------------------------------ zoeken via coördinaten/adres/kaart
-    async def async_step_search(self, user_input: dict[str, Any] | None = None):
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            self._search_input = dict(user_input)
-            place = (user_input.get(CONF_PLACE) or "").strip()
-            if place and place.casefold() != self._last_place:
-                # New place name: put the map on the centre of the place and zoom out wide; do not search yet
-                try:
-                    lat, lon, found, kind = await get_api(self.hass).async_locate(place)
-                except AddressNotFound:
-                    errors["base"] = "place_not_found"
-                except Exception:  # noqa: BLE001
-                    _LOGGER.exception("Looking up the place name failed")
-                    errors["base"] = "cannot_connect"
-                else:
-                    # typos: PDOK found a better spelling; show it in the field so the user sees what was searched
-                    corrected = found.strip() and found.strip().casefold() != place.casefold()
-                    self._last_place = (found.strip() if corrected else place).casefold()
-                    self._note = (
-                        await self._async_note("place_corrected", typed=_md(place), found=_md(found.strip()))
-                        if corrected
-                        else ""
-                    )
-                    # place only: zoom out wide on the built-up area; street or address: closer
-                    radius = {"woonplaats": PLACE_RADIUS, "weg": STREET_RADIUS}.get(kind, ADDRESS_RADIUS)
-                    self._search_input = {
-                        **user_input,
-                        CONF_LOCATION: {"latitude": lat, "longitude": lon, "radius": radius},
-                    }
-                    if corrected:
-                        self._search_input[CONF_PLACE] = found.strip()
-                return self._show_search(errors)
-            self._modes = [m for m in (user_input.get(CONF_MODES) or DEFAULT_MODES) if m in MODES] or list(DEFAULT_MODES)
-            try:
-                location = user_input.get(CONF_LOCATION)
-                if isinstance(location, dict) and location.get("latitude") is not None:
-                    lat, lon = float(location["latitude"]), float(location["longitude"])
-                else:  # niets ingevuld: thuislocatie van Home Assistant
-                    lat, lon = self.hass.config.latitude, self.hass.config.longitude
-            except Exception:  # noqa: BLE001
-                _LOGGER.exception("Determining the location failed")
-                errors["base"] = "cannot_connect"
-            else:
-                self._location = (lat, lon)
-                chosen = location.get("radius") if isinstance(location, dict) else None
-                self._radius = int(min(max(float(chosen or DEFAULT_RADIUS), MIN_RADIUS), MAX_RADIUS))
-                return await self.async_step_download()
-        return self._show_search(errors)
-
-    def _show_search(self, errors: dict[str, str]):
-        suggested = self._search_input or {
-            CONF_LOCATION: {
-                "latitude": self.hass.config.latitude,
-                "longitude": self.hass.config.longitude,
-                "radius": DEFAULT_RADIUS,
-            }
-        }
-        schema = self.add_suggested_values_to_schema(_search_schema(), suggested)  # type: ignore[attr-defined]
-        return self.async_show_form(  # type: ignore[attr-defined]
-            step_id="search",
-            data_schema=schema,
-            errors=errors,
-            description_placeholders={"corrected": getattr(self, "_note", "")},
-        )
-
-    async def _async_note(self, key: str, **values: Any) -> str:
-        await self._async_load_texts()
-        return "\n\n" + self._t(key, **values)
-
-    # ------------------------------------------------------------ stop file (3 phases, each with a % progress ring)
-    def _set_progress(self, fraction: float) -> None:
-        """Update the progress ring (0-100 %) if the Home Assistant version supports it."""
-        fraction = round(min(max(fraction, 0.0), 1.0), 2)
-        if fraction - self._last_progress < 0.01 and fraction < 1.0:
-            return
-        self._last_progress = fraction
-        update = getattr(self, "async_update_progress", None)
-        if update:
-            update(fraction)
-
-    async def _async_phase(self, step_id: str, factory, next_step, fail_step: str = "load_failed"):
-        """Run one phase as a background task with a progress ring; then continue to ``next_step``."""
-        direct = False
-        if self._task is None:
-            self._last_progress = -1.0
-            self._set_progress(0.0)
-            self._task = self.hass.async_create_task(factory())
-            direct = self._task.done()
-        if not self._task.done():
-            return self.async_show_progress(  # type: ignore[attr-defined]
-                step_id=step_id, progress_action=step_id, progress_task=self._task
-            )
-        task, self._task = self._task, None
-        try:
-            task.result()
-        except Exception:  # noqa: BLE001
-            _LOGGER.exception("Phase '%s' of the stop search failed", step_id)
-            next_step = fail_step
-        else:
-            if callable(next_step):
-                next_step = next_step()
-        if direct:
-            return await getattr(self, f"async_step_{next_step}")()
-        return self.async_show_progress_done(next_step_id=next_step)  # type: ignore[attr-defined]
-
-    async def async_step_download(self, user_input: dict[str, Any] | None = None):
-        """Phase 1: download the stop file from NDOV Loket (only if the index is missing or outdated)."""
-        api = get_api(self.hass)
-        if self._task is None:
-            self._chb_state = await api.async_chb_state()
-            if self._chb_state == "fresh" and not self._force_download:
-                return await self.async_step_load_stops()
-        # If the download fails but an (older) index exists, continue with that.
-        fail = "load_stops" if self._chb_state != "missing" else "load_failed"
-        return await self._async_phase(
-            "download", lambda: api.async_download_chb(self._set_progress), "unpack", fail
-        )
-
-    async def async_step_unpack(self, user_input: dict[str, Any] | None = None):
-        """Phase 2: stream-unpack ~300 MB XML and convert it to a compact index."""
-        api = get_api(self.hass)
-        self._force_download = False
-        return await self._async_phase(
-            "unpack", lambda: api.async_build_chb_index(self._set_progress), "load_stops"
-        )
-
-    async def _async_prepare(self) -> None:
-        """Phase 3: find quays in the zone and check them live against OVapi."""
-        api = get_api(self.hass)
-        lat, lon = self._location
-        found, self._skipped = await api.async_candidates(
-            lat, lon, self._radius, dt_util.DEFAULT_TIME_ZONE, dt_util.now(), self._set_progress, self._modes
-        )
-        self._total = len(found)
-        self._candidates = found[:PREVIEW_MAX_STOPS]
-        self._set_progress(1.0)
-
-    async def async_step_load_stops(self, user_input: dict[str, Any] | None = None):
-        return await self._async_phase(
-            "load_stops", self._async_prepare, lambda: "select_stop" if self._candidates else "no_stops"
-        )
-
-    async def async_step_load_failed(self, user_input: dict[str, Any] | None = None):
-        return self.async_abort(reason="chb_failed")  # type: ignore[attr-defined]
-
-    async def async_step_no_stops(self, user_input: dict[str, Any] | None = None):
-        return self.async_abort(reason="no_stops")  # type: ignore[attr-defined]
-
+    # ------------------------------------------------------------ texts
     async def _async_load_texts(self) -> None:
-        """Load the dynamic texts (translations category ``exceptions``) in the user's language."""
-        self._texts = await translation.async_get_translations(
-            self.hass, self.hass.config.language, "exceptions", [DOMAIN]
-        )
+        """Load the texts filled in here (translations category ``exceptions``) in the language of the screen."""
+        if self._language is not None:
+            return
+        self._language = language = await async_screen_language(self.hass)
+        self._texts = {
+            **await translation.async_get_translations(self.hass, language, "exceptions", [DOMAIN]),
+            **await translation.async_get_translations(self.hass, language, "selector", [DOMAIN]),
+            **await translation.async_get_translations(self.hass, language, "title", [DOMAIN]),
+            **await translation.async_get_translations(self.hass, language, "options", [DOMAIN]),
+        }
 
     def _t(self, key: str, **values: Any) -> str:
         template = getattr(self, "_texts", {}).get(f"component.{DOMAIN}.exceptions.{key}.message", key)
@@ -428,186 +310,803 @@ class StopFlowMixin(_FlowBase):
         except (KeyError, IndexError, ValueError):  # a broken translation must not break the flow
             return key
 
+    def _title(self) -> str:
+        return self._texts.get(f"component.{DOMAIN}.title", NAME)
+
+    def _stepper(self, position: int, adding: bool) -> dict[str, str]:
+        """The progress line is about adding a stop; changing something has no such steps."""
+        flow_id = self.flow_id if position != view.DONE else ""
+        back = len(self._trail) > 1
+        return {"stepper": view.stepper(self._language or "en", position, flow_id, back=back, line=adding)}
+
+    def _remember(self, step_id: str, position: int) -> None:
+        """Keep the way through the screens; returning to a screen forgets what came after it."""
+        steps = [step for _position, step in self._trail]
+        self._trail = [*self._trail[: steps.index(step_id) if step_id in steps else None], (position, step_id)]
+        async_register_flow(self.hass, self)
+
+    def go_back(self, position: int) -> bool:
+        """Point the flow to the screen of a clicked step; the dialog fetches it after this. False if there is none."""
+        shown = (self.cur_step or {}).get("type")
+        if shown not in (FlowResultType.FORM, FlowResultType.MENU) or len(self._trail) < 2:
+            return False
+        *earlier, (now, _step) = self._trail
+        if not 0 <= position <= now:
+            return False
+
+        def part(place: int) -> int:  # the first station covers all its dots
+            return 0 if place < view.STOP else place
+
+        if part(position) == part(now):
+            found = [i for i, (place, _s) in enumerate(earlier) if place <= position]
+        else:
+            found = [i for i, (place, _s) in enumerate(earlier) if part(place) <= part(position)]
+        self._trail = self._trail[: (found[-1] if found else 0) + 1]
+        self.cur_step = {**self.cur_step, "type": FlowResultType.FORM, "step_id": self._trail[-1][1], "data_schema": None}
+        return True
+
+    def _stop_name(self, candidate: dict[str, Any]) -> str:
+        """'Voorbeeldstad, Markt naar Station' ('to' in English)."""
+        base = _display_name(candidate, self._t("flow_stop_at", stop=candidate["tpc"]))
+        destination = candidate.get("destination")
+        return self._t("flow_stop_to", stop=base, destination=destination) if destination else base
+
+    def _side(self, bearing: float | None, arrow: bool = False) -> str:
+        """'ZW' or 'ZW ↙': the compass direction, to tell two sides of a street apart; empty if unknown."""
+        if (found := compass(bearing)) is None:
+            return ""
+        name = self._t(f"flow_compass_{found[1]}")
+        return f"{name} {found[0]}" if arrow else name
+
+    def _schedule_name(self, schedule: str) -> str:
+        """The name of a schedule on the device."""
+        return self._texts.get(f"component.{DOMAIN}.selector.refresh_schedule.options.{schedule}", schedule)
+
+    async def _async_form(
+        self,
+        step_id: str,
+        position: int,
+        fields: dict[Any, Any],
+        errors: dict[str, str] | None = None,
+        last_step: bool | None = None,
+        **placeholders: str,
+    ):
+        """A form, with the progress line on top while adding a stop."""
+        await self._async_load_texts()
+        adding = step_id in ADDING or (step_id == "custom" and not hasattr(self, "_edit_key"))
+        self._remember(step_id, position)
+        return self.async_show_form(
+            step_id=step_id,
+            data_schema=vol.Schema(fields),
+            errors=errors or {},
+            description_placeholders={**self._stepper(position, adding), **placeholders},
+            last_step=last_step,
+        )
+
+    # ------------------------------------------------------------ progress ring
+    def _set_progress(self, fraction: float) -> None:
+        """Update the progress ring (0-100 %) if the Home Assistant version supports it."""
+        fraction = round(min(max(fraction, 0.0), 1.0), 2)
+        if fraction - self._last_progress < 0.01 and fraction < 1.0:
+            return
+        self._last_progress = fraction
+        if update := getattr(self, "async_update_progress", None):
+            update(fraction)
+
+    async def _async_phase(self, step_id: str, factory, next_step, fail_step: str = "load_failed"):
+        """Run one phase as a background task with a progress ring; then continue to ``next_step``."""
+        direct = False
+        if self._task is None:
+            self._last_progress = -1.0
+            self._set_progress(0.0)
+            shown = asyncio.Event()
+
+            async def work() -> None:
+                await factory()
+                if shown.is_set():  # finishing in the instant the progress screen appears: the screen would miss it
+                    await asyncio.sleep(PROGRESS_SETTLE_S)
+
+            self._task = self.hass.async_create_task(work())
+            await asyncio.wait({self._task}, timeout=PROGRESS_AFTER_S)
+            direct = self._task.done()  # quick: straight to the next screen
+            if not direct:
+                shown.set()
+        if not self._task.done():
+            return self.async_show_progress(  # type: ignore[attr-defined]
+                step_id=step_id, progress_action=step_id, progress_task=self._task
+            )
+        task, self._task = self._task, None
+        try:
+            task.result()
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.error("Phase '%s' of the stop search failed: %s", step_id, error_details(err))
+            next_step = fail_step
+        else:
+            if callable(next_step):
+                next_step = next_step()
+        if direct:
+            return await getattr(self, f"async_step_{next_step}")()
+        return self.async_show_progress_done(next_step_id=next_step)  # type: ignore[attr-defined]
+
+    # ------------------------------------------------------------ the stop file
+    async def async_step_download(self, user_input: dict[str, Any] | None = None):
+        """Download the stop file of NDOV Loket and make the index, only when it is missing, outdated or asked for."""
+        api = get_api(self.hass)
+        if self._task is None:
+            state = await api.async_chb_state()
+            if state == "fresh" and not self._force_download:
+                return await getattr(self, f"async_step_{self._next_after_index}")()
+            self._force_download = False
+
+        async def fetch() -> None:
+            await api.async_download_chb(scaled(self._set_progress, 0.0, 0.4))
+            await api.async_build_chb_index(scaled(self._set_progress, 0.4, 1.0))
+
+        # Without a (new) stop file the flow goes on: an older index or a TPC code still works
+        return await self._async_phase("download", fetch, self._next_after_index, self._next_after_index)
+
+    # ------------------------------------------------------------ search
+    async def _async_find_home(self) -> None:
+        """The home position with its address, or None when it is not set, abroad or PDOK does not answer."""
+        if self._home_known:
+            return
+        self._home_known = True
+        here = (self.hass.config.latitude, self.hass.config.longitude)
+        if any(_same_place(here, unset) for unset in UNSET_LOCATIONS):
+            return
+        address = await get_api(self.hass).async_address(*here)
+        if not address and await self.hass.async_add_executor_job(province_at, *here):
+            address = self._t("flow_home")  # in the Netherlands, only its street is not known now
+        if address:
+            self._home = (*here, address)
+
+    async def async_step_search(self, user_input: dict[str, Any] | None = None):
+        """One field for an address, stop name or TPC code; it starts with the home address."""
+        if user_input is None:
+            return await self._async_show_search()
+        more = user_input.get(CONF_MORE) or {}
+        self._query = (user_input.get(CONF_QUERY) or "").strip()
+        self._radius = _clamp_radius(user_input.get(CONF_RADIUS), self._radius)
+        self._modes = [m for m in more.get(CONF_MODES) or MODES if m in MODES] or list(MODES)
+        self._force_download = bool(more.get(CONF_REFRESH_NDOV))
+        self._picked, self._typed = [], False
+        self._next_after_index = "resolve"
+        if self._took_map((user_input.get(CONF_MAP) or {}).get(CONF_LOCATION)):
+            self._next_after_index = "find"
+            # from here on the field says what is at the pin, never the address that was there before
+            self._query = await self._async_pin_text(self._location)
+            self._pin_texts = frozenset((self._query,))
+        return await self.async_step_download()
+
+    async def _async_pin_text(self, place: tuple[float, float]) -> str:
+        """The street at the pin, or 'Place on the map' when there is none nearby."""
+        if self._pin is None or self._pin[0] != place:
+            self._pin = place, await get_api(self.hass).async_address(*place) or self._t("flow_pin")
+        return self._pin[1]
+
+    async def async_follow(self, query: str, place: tuple[float, float] | None = None) -> dict[str, Any] | None:
+        """Keep the search field and the map the same while the search screen is open (called by our script).
+
+        A typed address or stop name answers where the pin goes, a moved pin (``place``) what the field says.
+        None when the search screen is not open.
+        """
+        if (self.cur_step or {}).get("type") != FlowResultType.FORM or self.cur_step["step_id"] != "search":
+            return None
+        self._follows = turn = self._follows + 1
+        query = query.strip()
+        if place is not None:
+            self._pin_texts = None  # the pin was moved last: until its address is known it counts anyway
+            text = await self._async_pin_text(place)
+            if turn == self._follows:
+                self._pin_texts = frozenset((query, text))
+            return {"query": text}
+        self._pin_texts = frozenset()  # the field was used last
+        if not query or re.fullmatch(r"[\d\s,;]+", query):  # a TPC code is a stop, not a place to search around
+            return {"message": self._t("flow_map_code") if query else ""}
+        try:
+            lat, lon, text = await self._async_place(query)
+        except AddressNotFound:
+            return {"message": self._t("flow_map_not_found", query=query)}
+        except Exception as err:  # noqa: BLE001 - only the map stays behind; searching itself reports what is wrong
+            _LOGGER.debug("Looking up the place for the map failed: %s", type(err).__name__)
+            return {"message": self._t("flow_map_failed")}
+        self._typed_places = [*self._typed_places, (lat, lon)]
+        return {"latitude": lat, "longitude": lon, "message": f"📍 {text}"}
+
+    async def _async_place(self, query: str) -> tuple[float, float, str]:
+        """Where a typed text is, in the same order as the search itself: home, a stop name, an address."""
+        if self._home and query.casefold() == self._home[2].casefold():
+            return self._home
+        home, api = (self.hass.config.latitude, self.hass.config.longitude), get_api(self.hass)
+        if stops := await api.async_find_stops(query, *home, getattr(self, "_modes", list(MODES))):
+            return stops[0]["lat"], stops[0]["lon"], ", ".join(filter(None, (stops[0]["name"], stops[0]["town"])))
+        lat, lon, text, _kind = await api.async_locate(query)
+        return lat, lon, text.strip()
+
+    def _took_map(self, picked: dict[str, Any] | None) -> bool:
+        """Was a place chosen on the map? Then that counts, not the address. A changed circle counts either way."""
+        shown = self._shown_map
+        if not picked or not shown:
+            return False
+        if (radius := picked.get("radius")) is not None and abs(float(radius) - shown["radius"]) >= 1:
+            self._radius = _clamp_radius(radius, DEFAULT_RADIUS)
+        place = (float(picked["latitude"]), float(picked["longitude"]))
+        for lat, lon in ((shown["latitude"], shown["longitude"]), *self._typed_places):
+            if max(abs(place[0] - lat), abs(place[1] - lon)) < 1e-6:
+                return False
+        if self._pin_texts is not None and self._query not in self._pin_texts:
+            return False  # something else was typed after moving the pin
+        self._location, self._radius = place, _clamp_radius(radius, self._radius)
+        return True
+
+    async def _async_show_search(self):
+        await self._async_load_texts()
+        await self._async_find_home()
+        error, self._error = self._error, None
+        note, self._note = self._note, ""
+        query = self._query
+        if query is None:
+            query = self._home[2] if self._home else EXAMPLE_ADDRESS
+        wider = error == "no_stops"
+        if self._home and not wider:
+            intro = self._t("flow_search_home", radius=self._radius)
+        else:
+            intro = self._t("flow_search_other")
+        info = await get_api(self.hass).async_chb_info()
+        more: dict[Any, Any] = {
+            vol.Optional(CONF_MODES, default=getattr(self, "_modes", list(MODES))): _chips(MODES, "mode"),
+        }
+        fields: dict[Any, Any] = {
+            vol.Optional(CONF_QUERY, description={"suggested_value": query}): str,
+        }
+        radius = min(self._radius * 2, MAX_RADIUS) if wider else self._radius
+        if wider:  # no stop within this distance: offer to search again, twice as far
+            fields[vol.Optional(CONF_RADIUS, default=radius)] = _meters()
+        # otherwise the circle on the map is the distance
+        start = EXAMPLE_PLACE if query == EXAMPLE_ADDRESS else (self.hass.config.latitude, self.hass.config.longitude)
+        lat, lon = getattr(self, "_location", start)
+        self._shown_map, self._typed_places = {"latitude": lat, "longitude": lon, "radius": radius}, []
+        zone = selector.LocationSelector(selector.LocationSelectorConfig(radius=True, icon="mdi:bus-stop"))
+        fields[vol.Required(CONF_MAP)] = section(
+            vol.Schema({vol.Optional(CONF_LOCATION, default=dict(self._shown_map)): zone}),
+            {"collapsed": not self._open_map},
+        )
+        self._open_map = False
+        more[vol.Optional(CONF_REFRESH_NDOV, default=False)] = bool
+        fields[vol.Required(CONF_MORE)] = section(vol.Schema(more), {"collapsed": True})
+        return await self._async_form(
+            "search",
+            view.SEARCH,
+            fields,
+            {"base": error} if error else None,
+            last_step=False,
+            intro=note.strip() or intro,  # with a remark about what was typed, it is no longer about the home address
+            query=_md(self._query or ""),
+            radius=str(self._radius),
+            ndov_days=str(info["file_age_days"]) if info else "?",
+        )
+
+    async def _async_search_again(self, error: str):
+        self._error = error
+        return await self._async_show_search()
+
+    async def async_step_resolve(self, user_input: dict[str, Any] | None = None):
+        """Work out what was typed: TPC codes, the home address, a stop name, or an address/place."""
+        await self._async_load_texts()
+        query, api = self._query or "", get_api(self.hass)
+        home = (self.hass.config.latitude, self.hass.config.longitude)
+        searched, self._searched = self._searched, None
+        # The same place, wider, or still the address of the pin: keep what was chosen on the map or in the list
+        if query == searched or (query and query in (self._pin_texts or ()) and hasattr(self, "_location")):
+            return await self.async_step_find()
+        self._pin_texts = None
+        if query and re.fullmatch(r"[\d\s,;]+", query):
+            return await self._async_tpc(query)
+        if not query or (self._home and query.casefold() == self._home[2].casefold()):
+            self._location = home
+        else:
+            self._places = await api.async_find_stops(query, *home, self._modes)
+            if len(self._places) > 1:
+                return await self.async_step_which_stop()
+            if self._places:
+                self._location = (self._places[0]["lat"], self._places[0]["lon"])
+            else:
+                try:
+                    lat, lon, found, kind = await api.async_locate(query)
+                except AddressNotFound:
+                    return await self._async_search_again("place_not_found")
+                except Exception as err:  # noqa: BLE001
+                    _LOGGER.error("Looking up the address failed: %s", error_details(err, text=False))  # it holds the address
+                    return await self._async_search_again("cannot_connect")
+                if found.strip().casefold() != query.casefold():
+                    # A typo: show what PDOK made of it first, instead of searching somewhere unexpected
+                    self._note = "\n\n" + self._t("place_corrected", typed=_md(query), found=_md(found.strip()))
+                    self._query, self._location = found.strip(), (lat, lon)
+                    return await self._async_show_search()
+                self._location = (lat, lon)
+                if kind == "woonplaats":  # a whole town has too many stops: point out where
+                    self._open_map, self._searched = True, query
+                    self._radius = max(self._radius, PLACE_RADIUS // 4)
+                    self._note = "\n\n" + self._t("flow_whole_town", town=_md(found.strip()))
+                    return await self._async_show_search()
+        return await self.async_step_find()
+
+    async def _async_tpc(self, query: str):
+        """TPC codes typed in the search field: one stop, also when it has several codes."""
+        codes = parse_codes(query)
+        if not codes or len(codes) > MAX_TPC_CODES:
+            return await self._async_search_again("invalid_tpc")
+        infos = await get_api(self.hass).async_validate_tpcs(codes)
+        if any(infos[c] is None for c in codes):
+            return await self._async_search_again("tpc_not_found")
+        if self._is_added(codes):
+            return await self._async_search_again("already_added")
+        known = [info for c in codes if (info := infos[c]) is not None]
+        placed = [i for i in known if i["lat"] is not None]
+        candidate: dict[str, Any] = {
+            "tpc": codes[0],
+            "tpc_codes": codes,
+            "quay": None,
+            "name": known[0].get("name") or self._t("flow_stop_at", stop=codes[0]),
+            "town": known[0].get("town") or "",
+            "bearing": None,
+            "destination": "",
+            "lines": {},
+            "line_modes": {},
+            "mode": "bus",
+            "lat": sum(i["lat"] for i in placed) / len(placed) if placed else None,
+            "lon": sum(i["lon"] for i in placed) / len(placed) if placed else None,
+        }
+        self._candidates, self._picked = [candidate], [codes[0]]
+        self._typed = True
+        return await self.async_step_find()
+
+    async def async_step_which_stop(self, user_input: dict[str, Any] | None = None):
+        """Several stops with this name."""
+        if user_input is not None:
+            place = self._places[int(user_input[CONF_STOP])]
+            self._location = (place["lat"], place["lon"])
+            return await self.async_step_find()
+        options = [
+            {
+                "value": str(i),
+                "label": f"{view.MODE_ICONS.get(p['mode'], '')} {p['name']}{', ' + p['town'] if p['town'] else ''}",
+            }
+            for i, p in enumerate(self._places)
+        ]
+        return await self._async_form(
+            "which_stop",
+            view.WHICH,
+            {vol.Required(CONF_STOP, default="0"): _select(options)},
+            last_step=False,
+            count=str(len(options)),
+            query=_md(self._query),
+        )
+
+    async def async_step_find(self, user_input: dict[str, Any] | None = None):
+        if self._typed:  # the stop is known already, only not if anything stops there
+            return await self._async_phase(
+                "find", self._async_check_typed, lambda: "not_in_use" if self._unused() else "refresh", "search_failed"
+            )
+        return await self._async_phase(
+            "find",
+            self._async_prepare,
+            lambda: "select_stop" if self._candidates else "nothing_found",
+            "search_failed",
+        )
+
+    async def _async_check_typed(self) -> None:
+        stop = self._candidates[0]
+        stop["in_use"] = await get_api(self.hass).async_check_in_use(
+            stop["tpc_codes"], dt_util.DEFAULT_TIME_ZONE, self._set_progress
+        )
+        self._set_progress(1.0)
+
+    async def async_step_nothing_found(self, user_input: dict[str, Any] | None = None):
+        self._searched = self._query
+        return await self._async_search_again("no_stops" if self._radius < MAX_RADIUS else "no_stops_max")
+
+    async def async_step_search_failed(self, user_input: dict[str, Any] | None = None):
+        missing = await get_api(self.hass).async_chb_state() == "missing"
+        return await self._async_search_again("chb_failed" if missing else "cannot_connect")
+
+    def _is_added(self, codes: list[str]) -> bool:
+        return any(stop_key(s) == codes[0] or set(codes) & set(s["tpc_codes"]) for s in self._existing())
+
+    async def _async_prepare(self) -> None:
+        """Find the stops in the zone and check them live against OVapi."""
+        api = get_api(self.hass)
+        found, self._skipped = await api.async_candidates(
+            *self._location, self._radius, dt_util.DEFAULT_TIME_ZONE, dt_util.now(),
+            scaled(self._set_progress, 0.0, 0.5), self._modes
+        )
+        found = [c for c in found if not self._is_added(c["tpc_codes"])]
+        self._total = len(found)
+        self._candidates = found[:PREVIEW_MAX_STOPS]
+        # nothing departs now (at night): the timetable tells which lines stop there
+        await api.async_add_usual_lines(self._candidates, scaled(self._set_progress, 0.5, 1.0))
+        self._set_progress(1.0)
+
+    # ------------------------------------------------------------ results
+    def _labels(self) -> dict[str, str]:
+        """'Neude → Utrecht CS · lijn 🚌 2 🚌 350' per stop (each direction is one)."""
+        towns = {c["town"] for c in self._candidates if c.get("town")}
+
+        def label(c: dict[str, Any], compass: bool) -> str:
+            text = c["name"] + (f" ({c['town']})" if len(towns) > 1 and c.get("town") else "")
+            if c.get("destination"):
+                text += f" → {c['destination']}"
+            if (compass or not c.get("destination")) and (side := self._side(c.get("bearing"), arrow=True)):
+                text += f" · {side}"
+            if c.get("usual"):  # from the timetable, per type of transport
+                return f"{text} · {view.assigned(c['line_modes'], self._t)}"
+            if c["lines"]:
+                icons = " ".join(view.line_label(x, c["line_modes"].get(x) or c["mode"]) for x in c["lines"])
+                planned = view.assigned(c.get("planned") or {}, self._t)
+                return f"{text} · {self._t('flow_line')} {icons}" + (f" · {planned}" if planned else "")
+            return f"{text} · {self._t('flow_unused' if c.get('in_use') is False else 'flow_no_departures')}"
+
+        plain = [label(c, False) for c in self._candidates]
+        out = {c["tpc"]: label(c, plain.count(p) > 1) for c, p in zip(self._candidates, plain, strict=True)}
+        taken = list(out.values())
+        return {tpc: f"{text} · TPC {tpc}" if taken.count(text) > 1 else text for tpc, text in out.items()}
+
+    def _hidden(self) -> str:
+        """The stops nearby that are not in the list, the nearest first; a row for those with the same name."""
+        towns = {c["town"] for c in self._skipped if c["town"]}
+        text = []
+        for failed, key in ((False, "flow_hidden_unknown"), (True, "flow_hidden_failed")):
+            same: dict[tuple[str, str], list[dict[str, Any]]] = {}
+            for c in sorted(self._skipped, key=lambda c: c["distance_m"]):
+                if c["failed"] is failed:
+                    name = c["name"] + (f" ({c['town']})" if len(towns) > 1 and c["town"] else "")
+                    same.setdefault((c["mode"], name), []).append(c)
+            if same:
+                text.append(self._t(key))
+            for (mode, name), stops in same.items():
+                parts = [name, f"{round(stops[0]['distance_m'])} m"]
+                if len(stops) > 1:
+                    parts[0] += f" ({self._count(len(stops))})"
+                elif side := self._side(stops[0]["bearing"], arrow=True):
+                    parts.insert(1, side)
+                text.append(f"{view.MODE_ICONS.get(mode, view.MODE_ICONS['bus'])} {' · '.join(parts)}")
+        return "\n".join(text)
+
     async def async_step_select_stop(self, user_input: dict[str, Any] | None = None):
         errors: dict[str, str] = {}
         await self._async_load_texts()
         if user_input is not None:
-            picked = [i for i in range(len(self._candidates)) if user_input.get(f"stop_{i + 1}")]
-            if not picked:
-                errors["base"] = "no_selection"
-            else:
-                self._picked = picked
-                return await self.async_step_extra_options()
-        towns = {c["town"] for c in self._candidates if c.get("town")}
-        fields: dict[Any, Any] = {}
-        placeholders: dict[str, str] = {}
-        for i, c in enumerate(self._candidates, start=1):
-            compass = compass_label(c.get("bearing"))
-            placeholders[f"stop_{i}_name"] = _md(
-                c["name"] + (f" ({c['town']})" if len(towns) > 1 and c.get("town") else "")
+            known = {c["tpc"] for c in self._candidates}
+            self._picked = [tpc for tpc in user_input.get(CONF_STOPS, []) if tpc in known]
+            if self._picked:
+                return await (self.async_step_not_in_use() if self._unused() else self.async_step_refresh())
+            errors["base"] = "no_selection"
+        labels = self._labels()
+        ticked = [tpc for tpc in getattr(self, "_picked", []) if tpc in labels]
+        if len(labels) == 1:
+            ticked = list(labels)
+        fields: dict[Any, Any] = {
+            vol.Optional(CONF_STOPS, default=ticked): _select(
+                [{"value": tpc, "label": text} for tpc, text in labels.items()], multiple=True
             )
-            placeholders[f"stop_{i}_tpc"] = ", ".join(c["tpc_codes"])
-            placeholders[f"stop_{i}_km"] = f"{self._home_distance(c) / 1000:.1f}"
-            placeholders[f"stop_{i}_compass"] = f" | {compass}" if compass else ""
-            # the fixed words ("TPC", "km from home", "Current departures") come from the translations
-            placeholders[f"stop_{i}_rows"] = (
-                "\n".join(
-                    f"- 🚌 **{_md(d['line'])}**"
-                    + (f" → {_md(' / '.join(d['destinations']))}" if d["destinations"] else "")
-                    + f" · {d['time']}"
-                    for d in c["departures"]
-                )
-                if c.get("departures")
-                else "⚠️ –"
-            )
-            fields[vol.Optional(f"stop_{i}", default=False)] = bool
-        n = len(self._candidates)
+        }
         notices = ""
-        if self._total > n:
-            notices += self._t("list_truncated", shown=n, total=self._total) + "\n\n"
-        if self._skipped:
-            notices += self._t("stops_without_live_data", count=self._skipped) + "\n\n"
-        placeholders["notices"] = notices
-        placeholders["count"] = str(n)
-        return self.async_show_form(  # type: ignore[attr-defined]
-            step_id="select_stop",
-            data_schema=vol.Schema(fields),
-            description_placeholders=placeholders,
-            errors=errors,
+        if self._total > len(labels):
+            notices += "\n\n" + self._t("list_truncated", shown=len(labels), total=self._total)
+        if self._skipped:  # only text: nothing to fill in
+            fields[vol.Optional(CONF_HIDDEN)] = section(vol.Schema({}), {"collapsed": True})
+        return await self._async_form(
+            "select_stop",
+            view.STOP,
+            fields,
+            errors,
+            last_step=False,
+            intro=view.info(self._t("flow_choose_stops")),
+            notices=notices,
+            hidden_count=str(len(self._skipped)),
+            hidden=self._hidden(),
         )
 
-    async def async_step_extra_options(self, user_input: dict[str, Any] | None = None):
-        """Separate step after the stop choice: heading in the name, stale-data timeout and the NDOV file."""
+    # ------------------------------------------------------------ a stop where nothing stops
+    def _unused(self) -> list[dict[str, Any]]:
+        """The chosen stops without departures now and without a line in the timetable."""
+        return [c for c in self._candidates if c["tpc"] in self._picked and c.get("in_use") is False]
+
+    async def async_step_not_in_use(self, user_input: dict[str, Any] | None = None):
+        """Warn before adding a stop that is clearly not served, and offer to look for another one."""
+        await self._async_load_texts()
+        unused = self._unused()
         if user_input is not None:
-            if user_input.get(CONF_REFRESH_NDOV):
-                # Back to step 1: download and unpack the stop file again and search the same zone again.
-                self._force_download = True
-                return await self.async_step_download()
-            self._stale_hours = int(user_input.get(CONF_STALE_HOURS, DEFAULT_STALE_HOURS))
-            with_direction = bool(user_input.get(CONF_DIRECTION_IN_NAME))
-            # Every ticked direction becomes its own device.
-            self._queue = [self._pending_from(self._candidates[i], with_direction) for i in self._picked]
-            self._done = []
-            names = [p["default_name"] for p in self._queue]
-            for n, pending in enumerate(self._queue, start=1):
-                if names.count(pending["default_name"]) > 1:
-                    # same name (e.g. both directions): tell them apart by compass direction, otherwise by number
-                    suffix = pending.get("compass") or str(n)
-                    pending["default_name"] = f"{pending['default_name']} ({suffix})"
-            return await self.async_step_stop_details()
-        fields: dict[Any, Any] = {vol.Optional(CONF_DIRECTION_IN_NAME, default=True): bool}
-        if self.ask_stale_hours:
-            fields[vol.Optional(CONF_STALE_HOURS, default=DEFAULT_STALE_HOURS)] = _hours_selector()
-        fields[vol.Optional(CONF_REFRESH_NDOV, default=False)] = bool
-        info = await get_api(self.hass).async_chb_info()
-        # For the checkbox label: age of the NDOV file ("72 dagen oud, bestand van 2026-08-12")
-        placeholders = {
-            "ndov_days": str(info["file_age_days"]) if info else "?",
-            "ndov_date": (info["source_date"] or info["built"] or self._t("unknown")) if info else self._t("unknown"),
-        }
-        return self.async_show_form(  # type: ignore[attr-defined]
-            step_id="extra_options", data_schema=vol.Schema(fields), description_placeholders=placeholders
+            choice = user_input.get(CONF_NEXT)
+            if choice == SEARCH_AGAIN:
+                self._picked = []
+                return await self._async_show_search()
+            if choice == SKIP_UNUSED:
+                dropped = {c["tpc"] for c in unused}
+                self._picked = [tpc for tpc in self._picked if tpc not in dropped]
+            return await self.async_step_refresh()
+        one = len(unused) == 1
+        names = [self._stop_name(c) for c in unused]
+        sides = [self._side(c.get("bearing"), arrow=True) for c in unused]  # tells two sides of a street apart
+        names = [f"{n} ({side})" if side and names.count(n) > 1 else n for n, side in zip(names, sides, strict=True)]
+        choices = [SEARCH_AGAIN, *([SKIP_UNUSED] if len(unused) < len(self._picked) else []), ADD_ANYWAY]
+        options = [
+            {"value": key, "label": f"{self._t(f'flow_{key}')}: {self._t(f'flow_{key}_text')}"} for key in choices
+        ]
+        return await self._async_form(
+            "not_in_use",
+            view.STOP,
+            {vol.Required(CONF_NEXT, default=SEARCH_AGAIN): _select(options)},
+            last_step=False,
+            warning=view.warning(
+                self._t("flow_not_in_use_one" if one else "flow_not_in_use_more"),
+                names,
+                self._t("flow_not_in_use_text"),
+            ),
         )
 
-    def _home_distance(self, c: dict[str, Any]) -> float:
-        """Distance (m, as the crow flies) from the stop to the Home Assistant home location."""
-        return distance_m(c["lat"], c["lon"], self.hass.config.latitude, self.hass.config.longitude)
+    # ------------------------------------------------------------ what the stop is used for
+    def _use_fields(self, use: str) -> dict[Any, Any]:
+        options = [
+            {"value": key, "label": f"{self._t(f'flow_use_{key}')}: {self._t(f'flow_use_{key}_text')}"}
+            for key in (ROUTINE, OCCASIONAL, BOARD, CUSTOM)
+        ]
+        return {vol.Required(CONF_USE, default=use): _select(options)}
 
-    def _pending_from(self, candidate: dict[str, Any], with_direction: bool = False) -> dict[str, Any]:
+    def _follow_fields(self, follow: bool, persons: list[str]) -> dict[Any, Any]:
+        """Refresh when someone comes near this stop, and who that may be."""
         return {
-            "compass": compass_name(candidate.get("bearing")),
-            "tpc_codes": list(candidate["tpc_codes"]),
-            "stop_code": candidate.get("quay") or candidate["tpc"],
-            "distance_m": round(self._home_distance(candidate)),
-            "lat": candidate["lat"],
-            "lon": candidate["lon"],
-            "default_name": _candidate_name(candidate, with_direction),
-            "line_options": dict(candidate.get("lines") or {}) or None,
-            "preview": candidate.get("preview") or "",
+            vol.Optional(CONF_FOLLOW, default=follow): bool,
+            **self._persons_field(persons),
         }
 
-    async def _async_line_options(self, codes: list[str], current: list[str]) -> dict[str, str]:
-        """Lines currently at the stop (live) + the lines already chosen."""
-        try:
-            live = await get_api(self.hass).async_line_options(codes, dt_util.DEFAULT_TIME_ZONE)
-        except Exception:  # noqa: BLE001
-            _LOGGER.debug("Fetching the lines failed", exc_info=True)
-            live = {}
-        return sort_lines({**live, **{c: c for c in current if c not in live}})
+    def _persons_field(self, persons: list[str]) -> dict[Any, Any]:
+        """Whom to follow, as chips: 'Everyone', or the chosen persons and devices."""
+        found = sorted(self.hass.states.async_all(("person", "device_tracker")), key=lambda s: (s.domain != "person", s.name.casefold()))
+        names = {s.entity_id: s.name if s.domain == "person" else f"📱 {s.name}" for s in found}
+        choices = {EVERYONE: self._names([]), **names, **{gone: gone for gone in persons if gone not in names}}
+        options = [{"value": value, "label": label} for value, label in choices.items()]
+        return {vol.Optional(CONF_PERSONS, default=persons or [EVERYONE]): _select(options, multiple=True, listing=False)}
 
-    async def async_step_stop_details(self, user_input: dict[str, Any] | None = None):
-        pending = self._queue[0]
-        if pending.get("line_options") is None:
-            pending["line_options"] = await self._async_line_options(pending["tpc_codes"], [])
-        line_opts: dict[str, str] = pending["line_options"]
+    def _general_persons(self) -> list[str]:
+        return list(self._options().get(CONF_PERSONS) or [])
+
+    def _set_persons(self, stop: dict[str, Any], persons: list[str]) -> None:
+        """Only a choice that differs is stored: the others follow the general settings, also when those change later."""
+        if set(persons) == set(self._general_persons()):
+            stop.pop(CONF_PERSONS, None)
+        else:
+            stop[CONF_PERSONS] = persons
+
+    def _followed(self, own: list[str] | None = None) -> tuple[bool, str]:
+        """(is anyone followed, the text with the tick box): the persons of the stop or of the general settings."""
+        chosen = self._general_persons() if own is None else own
+        known = set(self.hass.states.async_entity_ids("person"))
+        if not (known & set(chosen) if chosen else known):
+            return False, self._t("flow_following_nobody")
+        return True, self._t("flow_following")
+
+    def _names(self, persons: list[str]) -> str:
+        if not persons:
+            return self._t("flow_everyone").capitalize()
+        states = [(entity, self.hass.states.get(entity)) for entity in persons]
+        names = [str(st.attributes.get(ATTR_FRIENDLY_NAME, entity)) if st else entity for entity, st in states]
+        return view.joined(names, self._t("flow_and"))
+
+    async def async_step_refresh(self, user_input: dict[str, Any] | None = None):
+        """What are the stops used for? That sets all their refresh settings; for all stops chosen together."""
+        await self._async_load_texts()
+        chosen, at_home = self._chosen_stops()
+        followed, following = self._followed(self._persons)
         if user_input is not None:
-            stop = {
-                "name": (user_input.get(CONF_NAME) or "").strip() or pending["default_name"],
-                "tpc_codes": pending["tpc_codes"],
-                "lines": _combine_lines(user_input.get(CONF_LINES), user_input.get(CONF_EXTRA_LINES)),
-                "destinations": _split_list(user_input.get(CONF_DESTINATIONS)),
+            more = user_input.get(CONF_MORE) or {}
+            self._use = user_input.get(CONF_USE) or ROUTINE
+            self._persons = _picked_persons(more.get(CONF_PERSONS, self._general_persons()))
+            followed = self._followed(self._persons)[0]
+            self._follow = bool(more.get(CONF_FOLLOW, followed))
+            if self._use == CUSTOM:
+                return await self.async_step_custom()
+            self._refresh = settings_of(self._use, zone=self._follow or not followed)
+            return await self._async_new_stops(zone_at_home=False)
+        intro = "flow_use" if not at_home else "flow_use_home" if at_home == chosen else "flow_use_mixed"
+        shown = self._general_persons() if self._persons is None else self._persons
+        more_fields = self._follow_fields(getattr(self, "_follow", followed), shown)
+        fields = {
+            **self._use_fields(self._use),  # chosen before, when someone comes back
+            vol.Required(CONF_MORE): section(vol.Schema(more_fields), {"collapsed": True}),
+        }
+        return await self._async_form(
+            "refresh", view.SETTINGS, fields, last_step=False, intro=self._t(intro), following=following
+        )
+
+    def _chosen_stops(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """(the chosen stops, those in the home zone): there everyone at home would always be near the stop."""
+        chosen = [c for c in self._candidates if c["tpc"] in self._picked]
+        return chosen, [c for c in chosen if c["lat"] is not None and in_home_zone(self.hass, c["lat"], c["lon"])]
+
+    async def _async_new_stops(self, *, zone_at_home: bool):
+        chosen, at_home = self._chosen_stops()
+        self._new = []
+        self._new = [self._stop_from(c, zone_off=c in at_home and not zone_at_home) for c in chosen]
+        return await self._async_finish_stops(self._new)
+
+    async def async_step_custom(self, user_input: dict[str, Any] | None = None):
+        """Every refresh setting of a stop, for who wants to decide that."""
+        await self._async_load_texts()
+        if user_input is not None:
+            zone = user_input.get(CONF_ZONE) or {}
+            values = {
+                CONF_DEFAULT_SCHEDULE: user_input[CONF_SCHEDULE],
+                CONF_DEFAULT_REFRESH_WHEN_EMPTY: bool(user_input.get(CONF_EMPTY)),
+                CONF_DEFAULT_REFRESH_ON_ZONE: bool(zone.get(CONF_ZONE)),
+                CONF_DEFAULT_ZONE_INTERVAL: zone[CONF_INTERVAL],
+                CONF_DEFAULT_APPROACH_ONLY: bool(zone.get(CONF_APPROACH)),
+                CONF_DEFAULT_ZONE_STOP_AFTER: zone[CONF_STOP_AFTER],
             }
-            for key in ("stop_code", "distance_m", "lat", "lon"):
-                if pending.get(key) is not None:
-                    stop[key] = pending[key]
-            if (profile := user_input.get(CONF_PROFILE, PROFILE_DEFAULT)) != PROFILE_DEFAULT:
-                stop[CONF_PROFILE] = profile
-            if area := user_input.get(CONF_AREA):
-                stop[CONF_AREA] = area
-            self._done.append(stop)
-            self._queue.pop(0)
-            if self._queue:
-                return await self.async_step_stop_details()
-            return await self._async_finish_stops(self._done)
-        fields: dict[Any, Any] = {vol.Required(CONF_NAME, default=pending["default_name"]): str}
-        if line_opts:
-            fields[vol.Optional(CONF_LINES, default=[])] = _select(
-                [{"label": label, "value": value} for value, label in line_opts.items()], multiple=True
-            )
-        fields[vol.Optional(CONF_EXTRA_LINES, default="")] = str
-        fields[vol.Optional(CONF_DESTINATIONS, default="")] = str
-        fields[vol.Required(CONF_PROFILE, default=PROFILE_DEFAULT)] = _translated_select(NEW_STOP_PROFILES, "profile")
-        fields[vol.Optional(CONF_AREA)] = selector.AreaSelector()
-        total = len(self._done) + len(self._queue)
-        progress = ""
-        if total > 1:
-            dutch = (self.hass.config.language or "").lower().startswith("nl")
-            template = "Richting {n} van {total}" if dutch else "Direction {n} of {total}"
-            progress = template.format(n=len(self._done) + 1, total=total)
-        return self.async_show_form(  # type: ignore[attr-defined]
-            step_id="stop_details",
-            data_schema=vol.Schema(fields),
-            description_placeholders={"progress": progress, "direction": _md(pending.get("preview") or "-")},
-        )
+            return await self._async_custom_done(values)
+        now = self._custom_start()
 
-    # ------------------------------------------------------------ TPC codes by hand
-    async def async_step_manual(self, user_input: dict[str, Any] | None = None):
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            codes = parse_codes(user_input.get(CONF_TPC_CODES))
-            if not codes or len(codes) > MAX_TPC_CODES:
-                errors["base"] = "invalid_tpc"
-            else:
-                infos = await get_api(self.hass).async_validate_tpcs(codes)
-                if any(infos[c] is None for c in codes):
-                    errors["base"] = "tpc_not_found"
-                else:
-                    known = [info for c in codes if (info := infos[c]) is not None and info["lat"] is not None]
-                    pending: dict[str, Any] = {
-                        "tpc_codes": codes,
-                        "default_name": _display_name(infos[codes[0]], f"Stop {codes[0]}"),
-                        "line_options": None,
-                    }
-                    if known:
-                        pending["lat"] = sum(i["lat"] for i in known) / len(known)
-                        pending["lon"] = sum(i["lon"] for i in known) / len(known)
-                    self._queue, self._done = [pending], []
-                    return await self.async_step_stop_details()
-        return self.async_show_form(  # type: ignore[attr-defined]
-            step_id="manual",
-            data_schema=vol.Schema({vol.Required(CONF_TPC_CODES): str}),
-            errors=errors,
-        )
+        def one_of(options: Iterable[str], key: str) -> selector.SelectSelector:
+            return selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=list(options), mode=selector.SelectSelectorMode.DROPDOWN, translation_key=key
+                )
+            )
+
+        zone_fields = {
+            vol.Optional(CONF_ZONE, default=now[CONF_DEFAULT_REFRESH_ON_ZONE]): bool,
+            vol.Optional(CONF_APPROACH, default=now[CONF_DEFAULT_APPROACH_ONLY]): bool,
+            vol.Optional(CONF_INTERVAL, default=now[CONF_DEFAULT_ZONE_INTERVAL]): one_of(ZONE_INTERVALS, "zone_refresh"),
+            vol.Optional(CONF_STOP_AFTER, default=now[CONF_DEFAULT_ZONE_STOP_AFTER]): one_of(
+                ZONE_STOP_AFTER, "zone_stop_after"
+            ),
+        }
+        fields = {
+            vol.Optional(CONF_SCHEDULE, default=now[CONF_DEFAULT_SCHEDULE]): one_of(SCHEDULES, "refresh_schedule"),
+            vol.Optional(CONF_EMPTY, default=now[CONF_DEFAULT_REFRESH_WHEN_EMPTY]): bool,
+            vol.Required(CONF_ZONE): section(vol.Schema(zone_fields), {"collapsed": False}),
+        }
+        return await self._async_form("custom", view.SETTINGS, fields, last_step=False)
+
+    def _custom_start(self) -> dict[str, Any]:
+        chosen, at_home = self._chosen_stops()
+        return {**USES[ROUTINE], CONF_DEFAULT_REFRESH_ON_ZONE: at_home != chosen and self._follow}
+
+    async def _async_custom_done(self, values: dict[str, Any]):
+        if not self._follow and self._followed(self._persons)[0]:
+            values[CONF_DEFAULT_REFRESH_ON_ZONE] = False  # nobody to come near
+        self._refresh = values
+        chosen, at_home = self._chosen_stops()
+        return await self._async_new_stops(zone_at_home=at_home == chosen)  # ticked for just these: that is a choice
+
+    def _stop_radius(self, stop: dict[str, Any]) -> int:
+        own = (stop.get(CONF_SETTINGS) or {}).get(CONF_DEFAULT_RADIUS)
+        return int(own or get_defaults(self._options())[CONF_DEFAULT_RADIUS])
+
+    def _stop_from(self, c: dict[str, Any], *, zone_off: bool = False) -> dict[str, Any]:
+        """The configuration of a new stop."""
+        destination = c.get("destination") or ""
+        name = self._stop_name(c)
+        taken = {s["name"] for s in [*self._existing(), *getattr(self, "_new", [])]}
+        twins = [x for x in self._candidates if x["tpc"] in self._picked and self._stop_name(x) == name]
+        if len(twins) > 1 or name in taken:  # same name in both directions: tell them apart by compass or code
+            name = f"{name} ({self._side(c.get('bearing')) or c['tpc']})"
+        stop: dict[str, Any] = {
+            "name": name,
+            "tpc_codes": list(c["tpc_codes"]),
+            "lines": [],
+            "destinations": [],
+            "stop_code": c.get("quay") or c["tpc"],
+            CONF_ORIGIN: {
+                "name": c["name"],
+                "town": c.get("town") or "",
+                "destination": destination,
+                "lines": {line: c["line_modes"].get(line) or c["mode"] for line in c["lines"]},
+            },
+            **({CONF_FOLLOW: False} if self._followed(self._persons)[0] and not self._follow else {}),
+            CONF_SETTINGS: {
+                **self._refresh,
+                CONF_DEFAULT_REFRESH_ON_ZONE: self._refresh[CONF_DEFAULT_REFRESH_ON_ZONE] and not zone_off,
+            },
+        }
+        if self._follow and self._persons is not None:
+            self._set_persons(stop, self._persons)
+        if c["lat"] is not None:
+            stop["lat"], stop["lon"] = c["lat"], c["lon"]
+            stop["distance_m"] = round(
+                distance_m(c["lat"], c["lon"], self.hass.config.latitude, self.hass.config.longitude)
+            )
+        return stop
+
+    # ------------------------------------------------------------ summary
+    def _radius_row(self, radius: int) -> tuple[str, str]:
+        return self._t("flow_zone_radius"), view.escape(self._t("flow_meters", radius=radius))
+
+    def _persons_html(self, stop: dict[str, Any]) -> str:
+        """A badge per followed person."""
+        persons = stop.get(CONF_PERSONS)
+        if persons is None:
+            persons = self._options().get(CONF_PERSONS) or []
+        names = [self._names([entity]) for entity in persons]
+        return view.badges(names, "account") if names else view.badges([self._names([])], "account-group")
+
+    def _count(self, stops: int) -> str:
+        return self._t("flow_one_stop") if stops == 1 else self._t("flow_stops", count=stops)
+
+    def _shown_lines(self, stop: dict[str, Any]) -> dict[str, str]:
+        known = (stop.get(CONF_ORIGIN) or {}).get("lines") or {}
+        if not known:  # added while nothing departed
+            usual = get_api(self.hass).usual.known([stop.get("stop_code") or "", *stop["tpc_codes"]])
+            known = dict.fromkeys(sorted_lines(x["line"] for x in usual))
+            known.update({x["line"]: x["mode"] for x in usual})
+        mode = next(iter(known.values()), "bus")
+        return {line: known.get(line, mode) for line in stop["lines"]} or known
+
+    async def _async_added(self, stops: list[dict[str, Any]]) -> str:
+        """The green notice after adding: how many stops are followed now, in the province of the new one."""
+        everything = [*self._existing(), *stops]
+
+        running = {}
+        for entry in self.hass.config_entries.async_loaded_entries(DOMAIN):
+            running.update(entry.runtime_data.coordinators)
+        places = [
+            (s["lat"], s["lon"]) if s.get("lat") is not None
+            else running[stop_key(s)].location if stop_key(s) in running  # known since the first refresh
+            else None
+            for s in everything
+        ]
+
+        def provinces() -> list[str | None]:
+            return [province_at(place[0], place[1]) if place else None for place in places]
+
+        found = await self.hass.async_add_executor_job(provinces)
+        new = set(found[-len(stops) :])
+        if len(new) == 1 and (province := next(iter(new))):
+            text = self._t("flow_follow_in", stops=self._count(found.count(province)), province=province)
+        else:
+            text = self._t("flow_follow_now", stops=self._count(len(everything)))
+        return view.success(self._t("flow_added"), text)
+
+    def _heading(self, stops: list[dict[str, Any]], adding: bool = False) -> str:
+        """The marker with the name of the stop, and which stop that is."""
+        if len(stops) > 1:
+            return view.stop_heading(self._count(len(stops)), *(s["name"] for s in stops), below_line=adding)
+        origin = stops[0].get(CONF_ORIGIN) or {}
+        if not (name := origin.get("name")):
+            return view.stop_heading(stops[0]["name"], f"TPC {', '.join(stops[0]['tpc_codes'])}", below_line=adding)
+        town = clean_town(origin.get("town"))
+        if town:
+            name = re.sub(rf"^{re.escape(town)},\s*", "", name, flags=re.IGNORECASE)
+        details = self._t("flow_stop_at", stop=f"{name}, {town}" if town else name)
+        if destination := origin.get("destination"):
+            details += f" · {self._t('flow_towards', destination=destination)}"
+        return view.stop_heading(stops[0]["name"], details, below_line=adding)
+
+    def _summary(self, stops: list[dict[str, Any]], radius: int | None = None) -> str:
+        """The stop(s) just saved: lines, refreshing and persons."""
+        rows: list[tuple[str, str]] = []
+        first = stops[0]
+        if len(stops) == 1:
+            rows.append((self._t("flow_lines"), view.lines_text(self._t, self._shown_lines(first))))
+        settings = first.get(CONF_SETTINGS) or {}
+        schedule = settings.get(CONF_DEFAULT_SCHEDULE)
+        rows.append((self._t("flow_use_label"), view.escape(self._t(f"flow_use_{self._use}"))))
+        name = "" if schedule in (None, "never") else self._schedule_name(schedule)
+        zone = any((s.get(CONF_SETTINGS) or {}).get(CONF_DEFAULT_REFRESH_ON_ZONE) for s in stops)
+        rows.append((self._t("flow_refreshing"), view.refresh_text(self._t, zone, name, bool(settings.get(CONF_DEFAULT_REFRESH_WHEN_EMPTY)))))
+        if first.get(CONF_FOLLOW) is False:
+            rows.append((self._t("flow_persons"), view.escape(self._t("flow_nobody"))))
+        elif zone:
+            rows.append((self._t("flow_persons"), self._persons_html(first)))
+            ignored = self._options().get(CONF_IGNORE_ACTIVITIES, DEFAULT_IGNORE_ACTIVITIES)
+            if ignored:  # what someone may be doing to count as near the stop
+                counted = [self._t(f"flow_activity_{a}") for a in ACTIVITIES if a not in ignored]
+                rows.append((self._t("flow_activity"), view.badges(counted) or view.escape(self._t("none"))))
+            rows.append(self._radius_row(radius or self._stop_radius(first)))
+        return view.rows(rows)
+
+    def _done(self, adding: bool = False, **placeholders: str) -> dict[str, str]:
+        return {**self._stepper(view.DONE, adding), **placeholders}
 
 
 def _marker_override(current: dict[str, Any], user_input: dict[str, Any]) -> dict[str, float] | None:
@@ -627,178 +1126,388 @@ def _marker_override(current: dict[str, Any], user_input: dict[str, Any]) -> dic
 
 
 class EditStopsMixin(StopFlowMixin):
-    """Edit existing stops: name, TPC codes, lines, destinations, profile and area (options and reconfigure)."""
+    """Change existing stops (*Configure* and *Reconfigure*).
+
+    Saving updates the entry and closes with our own summary (an abort with a text), because the last screen of an
+    options flow only says 'Options successfully saved'. The update listener of the integration does the rest.
+    """
 
     _edit_key: str
+    _edit_next: str = "edit_details"
+    _changes: dict[str, Any]
+    _offered_lines: set[str] = set()  # the lines filled in beforehand: every line of the stop
+    _draft: dict[str, Any] = {}  # what was filled in on the edit screen, for coming back from the next one
 
-    def _stops(self) -> list[dict[str, Any]]:  # pragma: no cover - overridden
+    def _entry(self) -> config_entries.ConfigEntry:  # pragma: no cover - overridden
         raise NotImplementedError
 
-    def _save_stops(self, stops: list[dict[str, Any]]):  # pragma: no cover - overridden
-        raise NotImplementedError
+    def _options(self) -> dict[str, Any]:
+        return dict(self._entry().options)
 
-    def _options_for_profiles(self) -> dict[str, Any]:  # pragma: no cover - overridden
-        raise NotImplementedError
+    def _existing(self) -> list[dict[str, Any]]:
+        return get_stops(self._entry())
 
+    def _save(self, reason: str, summary: str, notice: str = "", heading: str = "", /, **changes: Any):
+        options = {**self._entry().options, **changes}
+        for key in OBSOLETE_OPTIONS:
+            options.pop(key, None)
+        # An entry that still has the name from before 1.3.0 gets the new one; a name of your own stays
+        title = self._title() if self._entry().title in OLD_NAMES else self._entry().title
+        self.hass.config_entries.async_update_entry(self._entry(), title=title, options=options)
+        notice = notice or view.success(self._t("flow_saved"), self._t("flow_saved_text"))
+        placeholders = self._done(reason == "stops_added", heading=heading, success=notice, summary=summary)
+        return self.async_abort(reason=reason, description_placeholders=placeholders)
+
+    def _save_stop(self, updated: dict[str, Any], reason: str, summary: str = ""):
+        stops = [updated if stop_key(s) == self._edit_key else s for s in self._existing()]
+        return self._save(reason, summary, "", self._heading([updated]), **{CONF_STOPS: stops})
+
+    def _current(self) -> dict[str, Any]:
+        return next(s for s in self._existing() if stop_key(s) == self._edit_key)
+
+    # ------------------------------------------------------------ which stop
     async def async_step_edit_stop(self, user_input: dict[str, Any] | None = None):
-        stops = self._stops()
-        if not stops:
-            return self.async_abort(reason="no_stops_configured")
-        if user_input is not None:
-            self._edit_key = user_input[CONF_STOP]
-            return await self.async_step_edit_details()
-        options = [{"label": f"{s['name']} ({', '.join(s['tpc_codes'])})", "value": stop_key(s)} for s in stops]
-        return self.async_show_form(
-            step_id="edit_stop",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(CONF_STOP): _select(options),
-                }
-            ),
-        )
-
-    async def async_step_edit_details(self, user_input: dict[str, Any] | None = None):
-        stops = self._stops()
-        current = next(s for s in stops if stop_key(s) == self._edit_key)
+        stops = self._existing()
         errors: dict[str, str] = {}
         if user_input is not None:
-            codes = parse_codes(user_input.get(CONF_TPC_CODES))
-            if not codes or len(codes) > MAX_TPC_CODES:
-                errors["base"] = "invalid_tpc"
+            chosen = self._picked_in_places(user_input, CONF_STOP)
+            if len(chosen) != 1:
+                errors["base"] = "one_stop" if chosen else "choose_stop"
             else:
-                new_codes = [c for c in codes if c not in current["tpc_codes"]]
-                infos = await get_api(self.hass).async_validate_tpcs(new_codes) if new_codes else {}
-                if any(v is None for v in infos.values()):
-                    errors["base"] = "tpc_not_found"
-                else:
-                    values = profile_values(self._options_for_profiles(), user_input.get(CONF_PROFILE, PROFILE_KEEP))
-                    if values is not None:  # the stop's entities exist: set them now, the reload restores them
-                        await _async_apply_stop_settings(self.hass, [current], values)
-                    _set_device_area(self.hass, self._edit_key, user_input.get(CONF_AREA))
-                    updated = {
-                        **current,
-                        "marker": _marker_override(current, user_input),
-                        "name": (user_input.get(CONF_NAME) or "").strip() or current["name"],
-                        "tpc_codes": codes,
-                        "key": self._edit_key,  # the device and entities stay, also when the first code changes
-                        "lines": _combine_lines(user_input.get(CONF_LINES), user_input.get(CONF_EXTRA_LINES)),
-                        "destinations": _split_list(user_input.get(CONF_DESTINATIONS)),
-                    }
-                    return self._save_stops([updated if stop_key(s) == self._edit_key else s for s in stops])
-        line_opts = await self._async_line_options(current["tpc_codes"], current["lines"])
-        fields: dict[Any, Any] = {
-            vol.Required(CONF_NAME, default=current["name"]): str,
-            vol.Required(CONF_TPC_CODES, default=", ".join(current["tpc_codes"])): str,
-        }
-        if line_opts:
-            fields[vol.Optional(CONF_LINES, default=current["lines"])] = _select(
-                [{"label": label, "value": value} for value, label in line_opts.items()], multiple=True
+                self._edit_key, self._draft = chosen[0], {}
+            if errors:
+                return await self._async_choose_stop(errors)
+        elif not stops:
+            return self.async_abort(reason="no_stops_configured", description_placeholders=self._done())
+        elif len(stops) == 1:  # nothing to choose
+            self._edit_key = stop_key(stops[0])
+        else:
+            return await self._async_choose_stop({})
+        return await getattr(self, f"async_step_{self._edit_next}")()
+
+    async def _async_choose_stop(self, errors: dict[str, str]):
+        places = await self._async_places()
+        if len(places) > 1:
+            fields, names = self._place_fields(places, CONF_STOP, multiple=False)
+        else:
+            stops = [s for group in places.values() for s in group]
+            options = [{"label": s["name"], "value": stop_key(s)} for s in stops]
+            fields, names = {vol.Required(CONF_STOP, default=options[0]["value"]): _select(options)}, {}
+        return await self._async_form("edit_stop", view.STOP, fields, errors, last_step=False, **names)
+
+    async def _async_places(self) -> dict[str, list[dict[str, Any]]]:
+        """The stops per town, in alphabetical order; what has no known town comes last."""
+        await self._async_load_texts()
+        stops = self._existing()
+        placed = [s for s in stops if s.get("lat") is not None]
+        towns = await get_api(self.hass).async_towns([(s["lat"], s["lon"]) for s in placed])
+        known = {stop_key(s): town for s, town in zip(placed, towns, strict=True)}
+        places: dict[str, list[dict[str, Any]]] = {}
+        for stop in stops:
+            town = known.get(stop_key(stop)) or (stop.get(CONF_ORIGIN) or {}).get("town") or ""
+            places.setdefault(town, []).append(stop)
+        ordered = sorted(places.items(), key=lambda item: (not item[0], item[0].casefold()))
+        rest = [s for _town, group in ordered[MAX_PLACES - 1 :] for s in group]
+        if len(ordered) > MAX_PLACES:
+            ordered = [*ordered[: MAX_PLACES - 1], ("", rest)]
+        return {town or self._t("flow_other_places"): group for town, group in ordered}
+
+    def _place_fields(
+        self, places: dict[str, list[dict[str, Any]]], key: str, *, multiple: bool
+    ) -> tuple[dict[Any, Any], dict[str, str]]:
+        """A group per town that folds open, and the titles of those groups ('Voorbeeldstad (3)')."""
+        fields: dict[Any, Any] = {}
+        names = {}
+        for n, (town, stops) in enumerate(places.items(), 1):
+            options = [{"label": s["name"], "value": stop_key(s)} for s in sorted(stops, key=lambda s: s["name"])]
+            choice = vol.Optional(key, default=[]) if multiple else vol.Optional(key)
+            fields[vol.Required(f"place_{n}")] = section(
+                vol.Schema({choice: _select(options, multiple=multiple)}), {"collapsed": True}
             )
-        fields[vol.Optional(CONF_EXTRA_LINES, default="")] = str
-        fields[vol.Optional(CONF_DESTINATIONS, default=", ".join(current.get("destinations", [])))] = str
-        shown = current.get("marker") or ({"lat": current.get("lat"), "lon": current.get("lon")})
-        if shown.get("lat") is not None and shown.get("lon") is not None:
-            fields[
-                vol.Optional(CONF_MARKER, default={"latitude": shown["lat"], "longitude": shown["lon"]})
-            ] = selector.LocationSelector(selector.LocationSelectorConfig(radius=False, icon="mdi:bus-stop"))
-            fields[vol.Optional(CONF_MARKER_RESET, default=False)] = bool
-        fields[vol.Required(CONF_PROFILE, default=PROFILE_KEEP)] = _translated_select(EDIT_STOP_PROFILES, "profile")
-        area = _device_area(self.hass, self._edit_key)
-        fields[vol.Optional(CONF_AREA, description={"suggested_value": area} if area else None)] = selector.AreaSelector()
-        return self.async_show_form(step_id="edit_details", data_schema=vol.Schema(fields), errors=errors)
+            names[f"place_{n}"] = f"{town} ({len(stops)})"
+        return fields, names
 
-    # ------------------------------------------------------------ remove
+    @staticmethod
+    def _picked_in_places(user_input: dict[str, Any], key: str) -> list[str]:
+        """The chosen stops, from one list or from the groups per town."""
+        parts = [user_input, *(v for k, v in user_input.items() if k.startswith("place_"))]
+        found = [part[key] for part in parts if part.get(key)]
+        return [x for value in found for x in (value if isinstance(value, list) else [value])]
+
+    # ------------------------------------------------------------ edit
+    def _state(self, platform: str, key: str) -> str | None:
+        """The current value of one of the stop's settings entities."""
+        entity_id = er.async_get(self.hass).async_get_entity_id(platform, DOMAIN, f"{self._edit_key}_{key}")
+        state = self.hass.states.get(entity_id) if entity_id else None
+        return state.state if state else None
+
+    def _current_settings(self) -> dict[str, Any]:
+        """The refresh settings as they are on the device now."""
+        start = stop_defaults(self._options(), self._current())
+        values = {}
+        for setting, (platform, key) in SETTING_ENTITIES.items():
+            if setting == CONF_DEFAULT_RADIUS:
+                continue
+            state = self._state(platform, key)
+            values[setting] = start[setting] if state is None else state == STATE_ON if platform == "switch" else state
+        return values
+
+    def _current_use(self, stop: dict[str, Any]) -> tuple[str, bool]:
+        """(what the stop is used for, does it follow persons)."""
+        follow = stop.get(CONF_FOLLOW, True) and self._followed(stop.get(CONF_PERSONS))[0]
+        without_zone = stop.get(CONF_FOLLOW) is False or self._at_home(stop)
+        return use_of(self._current_settings(), without_zone=without_zone), follow
+
+    def _at_home(self, stop: dict[str, Any]) -> bool:
+        return stop.get("lat") is not None and in_home_zone(self.hass, stop["lat"], stop["lon"])
+
+    async def async_step_edit_details(self, user_input: dict[str, Any] | None = None):
+        await self._async_load_texts()
+        current = self._current()
+        use, follow = self._current_use(current)
+        if user_input is not None:
+            self._draft = user_input
+            return await self._async_edited(current, (use, follow), user_input, user_input.get(CONF_MORE) or {})
+        given = self._draft
+        filled = given.get(CONF_MORE) or {}
+        lines = await self._async_line_options(current)
+        self._offered_lines = set(lines)
+        own = current.get(CONF_PERSONS)
+        persons = _picked_persons(filled.get(CONF_PERSONS, self._general_persons() if own is None else own))
+        more_fields = self._follow_fields(filled.get(CONF_FOLLOW, follow), persons)
+        if destinations := ", ".join(current.get("destinations", [])):  # from an earlier version: only to take it away
+            suggested = {"suggested_value": filled.get(CONF_DESTINATIONS, destinations)}
+            more_fields[vol.Optional(CONF_DESTINATIONS, description=suggested)] = str
+        fields: dict[Any, Any] = {
+            vol.Optional(CONF_NAME, default=given.get(CONF_NAME, current["name"])): str,  # emptied: the name stays
+            vol.Optional(CONF_LINES, default=given.get(CONF_LINES, current["lines"] or list(lines))): _select(
+                [{"label": label, "value": line} for line, label in lines.items()],
+                multiple=True, listing=False, custom=True,
+            ),
+            **self._use_fields(given.get(CONF_USE, use)),
+            vol.Required(CONF_MORE): section(vol.Schema(more_fields), {"collapsed": True}),
+        }
+        return await self._async_form(
+            "edit_details",
+            view.SETTINGS,
+            fields,
+            following=self._followed(own)[1],
+            lines_count=str(len(lines)),
+        )
+
+    async def _async_line_options(self, stop: dict[str, Any]) -> dict[str, str]:
+        """Lines at the stop, live and from the timetable, + the lines already chosen."""
+        try:
+            live = await get_api(self.hass).async_line_options(
+                stop["tpc_codes"], dt_util.DEFAULT_TIME_ZONE, stop.get("stop_code")
+            )
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Fetching the lines failed: %s", error_details(err))
+            live = {}
+        return sort_lines({**live, **{c: c for c in stop["lines"] if c not in live}})
+
+    async def _async_edited(
+        self,
+        current: dict[str, Any],
+        now: tuple[str, bool],
+        user_input: dict[str, Any],
+        more: dict[str, Any],
+    ):
+        own = current.get(CONF_PERSONS)
+        persons = _picked_persons(more.get(CONF_PERSONS, self._general_persons() if own is None else own))
+        lines = parse_lines(user_input.get(CONF_LINES) or [])
+        followed = self._followed(persons)[0]
+        self._use, self._follow = user_input.get(CONF_USE) or now[0], bool(more.get(CONF_FOLLOW, now[1]))
+        updated = {
+            **current,
+            "name": (user_input.get(CONF_NAME) or "").strip() or current["name"],
+            "key": self._edit_key,
+            # all of them is no filter: a line that comes later is then shown as well
+            "lines": [] if set(lines) >= self._offered_lines else lines,
+            "destinations": _split_list(more.get(CONF_DESTINATIONS)),
+        }
+        self._new = [updated]
+        if self._follow:
+            updated.pop(CONF_FOLLOW, None)
+            self._set_persons(updated, persons)
+        elif followed:
+            updated[CONF_FOLLOW] = False
+            updated.pop(CONF_PERSONS, None)
+        if self._use == CUSTOM:
+            return await self.async_step_custom()
+        settings = self._current_settings()
+        if (self._use, self._follow) != now:
+            settings.update(settings_of(self._use, zone=(self._follow or not followed) and not self._at_home(updated)))
+        return await self._async_store_edited(settings)
+
+    def _custom_start(self) -> dict[str, Any]:
+        return self._current_settings() if hasattr(self, "_edit_key") else super()._custom_start()
+
+    async def _async_custom_done(self, values: dict[str, Any]):
+        if not hasattr(self, "_edit_key"):
+            return await super()._async_custom_done(values)
+        if self._new[0].get(CONF_FOLLOW) is False:
+            values[CONF_DEFAULT_REFRESH_ON_ZONE] = False  # nobody to come near
+        return await self._async_store_edited(values)
+
+    async def _async_store_edited(self, settings: dict[str, Any]):
+        """The settings live in the stop's entities; only what is different now is set there."""
+        now = self._current_settings()
+        self._changes = {key: value for key, value in settings.items() if value != now[key]}
+        updated = self._new[0]
+        updated[CONF_SETTINGS] = {**(updated.get(CONF_SETTINGS) or {}), **settings}
+        await _async_apply_stop_settings(self.hass, [updated], self._changes)
+        radius = _clamp_radius(self._state("number", "proximity_radius"), 0)
+        return self._save_stop(updated, "stop_saved", self._summary([updated], radius or None))
+
+    # ------------------------------------------------------------ marker
+    async def async_step_marker(self, user_input: dict[str, Any] | None = None):
+        """Move the marker on the Home Assistant map; distances and zones keep using the real stop."""
+        if user_input is None and not hasattr(self, "_edit_key"):
+            self._edit_next = "marker"
+            return await self.async_step_edit_stop()
+        await self._async_load_texts()
+        current = self._current()
+        if user_input is not None:
+            updated = {**current, "marker": _marker_override(current, user_input)}
+            return self._save_stop(updated, "marker_saved")
+        shown = current.get("marker") or {"lat": current.get("lat"), "lon": current.get("lon")}
+        if shown.get("lat") is None:
+            shown = {"lat": self.hass.config.latitude, "lon": self.hass.config.longitude}
+        fields = {
+            vol.Required(
+                CONF_MARKER, default={"latitude": shown["lat"], "longitude": shown["lon"]}
+            ): selector.LocationSelector(selector.LocationSelectorConfig(radius=False, icon="mdi:bus-stop")),
+            vol.Optional(CONF_MARKER_RESET, default=False): bool,
+        }
+        return await self._async_form("marker", view.SETTINGS, fields, name=_md(current["name"]))
 
 
-async def _async_apply_stop_settings(
-    hass: Any, stops: list[dict[str, Any]], d: dict[str, Any], *, radius: bool = False
-) -> None:
-    """Set the settings entities of these stops (defaults or a profile) through their services."""
+# How the settings chosen in the flow reach the entities of a stop
+SETTING_ENTITIES = {
+    CONF_DEFAULT_SCHEDULE: ("select", "refresh_schedule"),
+    CONF_DEFAULT_REFRESH_ON_ZONE: ("switch", "refresh_on_approach"),
+    CONF_DEFAULT_ZONE_INTERVAL: ("select", "zone_refresh"),
+    CONF_DEFAULT_APPROACH_ONLY: ("switch", "approach_only"),
+    CONF_DEFAULT_ZONE_STOP_AFTER: ("select", "zone_stop_after"),
+    CONF_DEFAULT_REFRESH_WHEN_EMPTY: ("switch", "refresh_when_empty"),
+    CONF_DEFAULT_RADIUS: ("number", "proximity_radius"),
+}
+
+
+async def _async_apply_stop_settings(hass: Any, stops: list[dict[str, Any]], values: dict[str, Any]) -> None:
+    """Set these settings on existing stops, through the services of their entities."""
     ent_reg = er.async_get(hass)
-    on = d[CONF_DEFAULT_REFRESH_ON_ZONE]
-    actions: list[tuple[str, str, str, dict[str, Any]]] = [
-        ("select", "refresh_schedule", "select_option", {"option": d[CONF_DEFAULT_SCHEDULE]}),
-        ("select", "zone_refresh", "select_option", {"option": d[CONF_DEFAULT_ZONE_INTERVAL]}),
-        ("select", "zone_stop_after", "select_option", {"option": d[CONF_DEFAULT_ZONE_STOP_AFTER]}),
-        ("switch", "refresh_on_approach", "turn_on" if on else "turn_off", {}),
-        ("switch", "approach_only", "turn_on" if d[CONF_DEFAULT_APPROACH_ONLY] else "turn_off", {}),
-        ("switch", "refresh_when_empty", "turn_on" if d[CONF_DEFAULT_REFRESH_WHEN_EMPTY] else "turn_off", {}),
-    ]
-    if radius:  # a profile leaves the radius of a stop alone
-        actions.append(("number", "proximity_radius", "set_value", {"value": d[CONF_DEFAULT_RADIUS]}))
     for stop in stops:
-        for platform, key, service, data in actions:
+        for setting, value in values.items():
+            platform, key = SETTING_ENTITIES[setting]
             entity_id = ent_reg.async_get_entity_id(platform, DOMAIN, f"{stop_key(stop)}_{key}")
             if not entity_id:
                 continue
+            service, data = {
+                "select": ("select_option", {"option": value}),
+                "switch": ("turn_on" if value else "turn_off", {}),
+                "number": ("set_value", {"value": value}),
+            }[platform]
             try:
                 await hass.services.async_call(platform, service, {"entity_id": entity_id, **data}, blocking=True)
-            except Exception:  # noqa: BLE001
-                _LOGGER.debug("Applying the setting to %s failed", entity_id, exc_info=True)
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.debug("Applying the setting %s failed: %s", setting, error_details(err))
 
 
-def _stop_device(hass: Any, key: str) -> dr.DeviceEntry | None:
-    registry = dr.async_get(hass)
-    for entry in hass.config_entries.async_entries(DOMAIN):
-        for device in dr.async_entries_for_config_entry(registry, entry.entry_id):
-            if (DOMAIN, key) in device.identifiers:
-                return device
-    return None
+SETTINGS_PARTS = (CONF_FOLLOW, CONF_PRESENCE, CONF_WORKDAYS, CONF_DISPLAY, CONF_SECTION_PROTECTION)
+# Setting -> the part of the screen it is in (where its name comes from) and its unit
+OTHER_SETTINGS = {
+    CONF_ZONE_COOLDOWN: (CONF_PRESENCE, "min"),
+    CONF_WORKDAY_ENTITY: (CONF_WORKDAYS, ""),
+    CONF_STALE_HOURS: (CONF_DISPLAY, "h"),
+    CONF_DELAY_EVENT_MIN: (CONF_DISPLAY, "min"),
+    CONF_MINUTE_UPDATES: (CONF_DISPLAY, ""),
+    CONF_LIVE_ONLY: (CONF_DISPLAY, ""),
+    CONF_LINE_SENSORS: (CONF_DISPLAY, ""),
+    CONF_MAP_LOGO: (CONF_DISPLAY, ""),
+    CONF_MAX_ERRORS: (CONF_SECTION_PROTECTION, ""),
+    CONF_API_MAX_ERRORS: (CONF_SECTION_PROTECTION, ""),
+    CONF_API_SPACING: (CONF_SECTION_PROTECTION, "s"),
+}
 
 
-def _device_area(hass: Any, key: str) -> str | None:
-    device = _stop_device(hass, key)
-    return device.area_id if device else None
+def _general_settings(options: dict[str, Any]) -> dict[str, Any]:
+    """The general settings in one form, with the defaults for what is missing: so old and new can be compared."""
+    return {
+        CONF_PERSONS: sorted(options.get(CONF_PERSONS) or []),
+        CONF_IGNORE_ACTIVITIES: sorted(options.get(CONF_IGNORE_ACTIVITIES, DEFAULT_IGNORE_ACTIVITIES)),
+        CONF_DEFAULT_RADIUS: get_defaults(options)[CONF_DEFAULT_RADIUS],
+        CONF_WORKDAY_ENTITY: options.get(CONF_WORKDAY_ENTITY) or None,
+        CONF_ZONE_COOLDOWN: int(options.get(CONF_ZONE_COOLDOWN, DEFAULT_ZONE_COOLDOWN)),
+        CONF_STALE_HOURS: int(options.get(CONF_STALE_HOURS, DEFAULT_STALE_HOURS)),
+        CONF_DELAY_EVENT_MIN: int(options.get(CONF_DELAY_EVENT_MIN, DEFAULT_DELAY_EVENT_MIN)),
+        CONF_MINUTE_UPDATES: bool(options.get(CONF_MINUTE_UPDATES, True)),
+        CONF_LIVE_ONLY: bool(options.get(CONF_LIVE_ONLY, False)),
+        CONF_LINE_SENSORS: bool(options.get(CONF_LINE_SENSORS, DEFAULT_LINE_SENSORS)),
+        CONF_MAP_LOGO: bool(options.get(CONF_MAP_LOGO, True)),
+        **get_protection(options),
+    }
 
 
-def _set_device_area(hass: Any, key: str, area_id: str | None) -> None:
-    """Editing a stop: move its device to the chosen area (an empty field leaves the area as it is)."""
-    device = _stop_device(hass, key)
-    if device is not None and area_id and device.area_id != area_id:
-        dr.async_get(hass).async_update_device(device.id, area_id=area_id)
-
-
-class DutchBusConfigFlow(EditStopsMixin, StopFlowMixin, config_entries.ConfigFlow, domain=DOMAIN):
+class DutchBusConfigFlow(EditStopsMixin, config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
     MINOR_VERSION = 2  # 1.2: line sensors are off by default for new entries
-    ask_stale_hours = True  # only on first install; afterwards via Configure → Settings
 
-    _defaults: dict[str, Any] = {}  # noqa: RUF012
+    _general: dict[str, Any]
+
+    # ------------------------------------------------------------ first installation
+    def _options(self) -> dict[str, Any]:
+        if self.source == config_entries.SOURCE_RECONFIGURE:
+            return super()._options()
+        return getattr(self, "_general", {})
+
+    def _existing(self) -> list[dict[str, Any]]:
+        return super()._existing() if self.source == config_entries.SOURCE_RECONFIGURE else []
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None):
-        """Step 1: defaults for refreshing and the zone (one screen; changeable later in Settings)."""
-        if user_input is not None:
-            self._defaults = _clean_defaults(user_input)
-            return await self.async_step_menu()
-        return self.async_show_form(step_id="user", data_schema=vol.Schema(_defaults_fields(self._defaults)))
+        """Get the stop file first (the first time only), then ask."""
+        await async_register_static(self.hass)  # the integration is not set up yet, the pictures are needed now
+        self._next_after_index = "general"
+        return await self.async_step_download()
 
-    async def async_step_menu(self, user_input: dict[str, Any] | None = None):
-        return self.async_show_menu(step_id="menu", menu_options=["search", "manual"])
+    async def async_step_general(self, user_input: dict[str, Any] | None = None):
+        """Asked once, before the first stop; every stop uses the answers. Later under *Configure -> Settings*."""
+        if user_input is not None:
+            more = user_input.get(CONF_MORE) or {}
+            self._general = {
+                CONF_PERSONS: _picked_persons(user_input.get(CONF_PERSONS)),
+                CONF_DEFAULT_RADIUS: _clamp_radius(more.get(CONF_RADIUS), DEFAULT_PROXIMITY_RADIUS),
+                CONF_IGNORE_ACTIVITIES: list(more.get(CONF_IGNORE_ACTIVITIES, DEFAULT_IGNORE_ACTIVITIES)),
+            }
+            return await self.async_step_search()
+        await self._async_load_texts()
+        given = getattr(self, "_general", {})  # filled in before, when someone comes back to this screen
+        more_fields = {
+            vol.Optional(CONF_RADIUS, default=given.get(CONF_DEFAULT_RADIUS, DEFAULT_PROXIMITY_RADIUS)): _meters(),
+            **_presence_fields(given),
+        }
+        fields = {
+            **self._persons_field(given.get(CONF_PERSONS, [])),
+            vol.Required(CONF_MORE): section(vol.Schema(more_fields), {"collapsed": True}),
+        }
+        return await self._async_form("general", view.GENERAL, fields, last_step=False)
 
     async def _async_finish_stops(self, stops: list[dict[str, Any]]):
         await self.async_set_unique_id(DOMAIN)
         self._abort_if_unique_id_configured()
         return self.async_create_entry(
-            title=NAME,
+            title=self._title(),
             data={CONF_STOPS: stops},
-            options={
-                **(get_defaults(self._defaults) if self._defaults else {}),
-                CONF_STALE_HOURS: getattr(self, "_stale_hours", DEFAULT_STALE_HOURS),
-            },
+            options={**self._general, CONF_STALE_HOURS: DEFAULT_STALE_HOURS},
+            description_placeholders=self._done(
+                adding=True, heading=self._heading(stops, adding=True), success=await self._async_added(stops), summary=self._summary(stops)
+            ),
         )
 
     # ------------------------------------------------------------ reconfigure
-    def _stops(self) -> list[dict[str, Any]]:
-        return get_stops(self._get_reconfigure_entry())
-
-    def _options_for_profiles(self) -> dict[str, Any]:
-        return dict(self._get_reconfigure_entry().options)
-
-    def _save_stops(self, stops: list[dict[str, Any]]):
-        entry = self._get_reconfigure_entry()
-        # the integration's update listener reloads the entry afterwards
-        self.hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_STOPS: stops})
-        return self.async_abort(reason="reconfigure_successful")
+    def _entry(self) -> config_entries.ConfigEntry:
+        return self._get_reconfigure_entry()
 
     async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None):
         return await self.async_step_edit_stop()
@@ -809,121 +1518,159 @@ class DutchBusConfigFlow(EditStopsMixin, StopFlowMixin, config_entries.ConfigFlo
         return DutchBusOptionsFlow()
 
 
-class DutchBusOptionsFlow(EditStopsMixin, StopFlowMixin, config_entries.OptionsFlow):
-    def _stops(self) -> list[dict[str, Any]]:
-        return get_stops(self.config_entry)
-
-    def _options_for_profiles(self) -> dict[str, Any]:
-        return dict(self.config_entry.options)
-
-    def _save_stops(self, stops: list[dict[str, Any]]):
-        return self._save(**{CONF_STOPS: stops})
-
-    def _save(self, **changes: Any):
-        data = {**self.config_entry.options, **changes}
-        for key in OBSOLETE_OPTIONS:
-            data.pop(key, None)
-        return self.async_create_entry(title="", data=data)
+class DutchBusOptionsFlow(EditStopsMixin, config_entries.OptionsFlow):
+    def _entry(self) -> config_entries.ConfigEntry:
+        return self.config_entry
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None):
+        if not self._existing():
+            return await self.async_step_search()  # there is only one thing to do
+        await self._async_load_texts()
+        self._remember("init", view.SETUP)
+        self._edit_next, self._draft = "edit_details", {}
+        self.__dict__.pop("_edit_key", None)
         return self.async_show_menu(
             step_id="init",
-            menu_options=["search", "manual", "edit_stop", "remove_stops", "settings"],
+            menu_options=["search", "edit_stop", "marker", "remove_stops", "settings"],
+            description_placeholders=self._stepper(view.SETUP, adding=False),
         )
 
     async def _async_finish_stops(self, stops: list[dict[str, Any]]):
-        current = self._stops()
-        known = {stop_key(s) for s in current}
-        new = [s for s in stops if stop_key(s) not in known]
-        if not new:
-            return self.async_abort(reason="already_configured")
-        return self._save(**{CONF_STOPS: [*current, *new]})
+        notice = await self._async_added(stops)
+        everything = [*self._existing(), *stops]
+        return self._save("stops_added", self._summary(stops), notice, self._heading(stops, adding=True), **{CONF_STOPS: everything})
 
     async def async_step_remove_stops(self, user_input: dict[str, Any] | None = None):
-        stops = self._stops()
+        await self._async_load_texts()
+        stops = self._existing()
+        errors: dict[str, str] = {}
         if user_input is not None:
-            remove = set(user_input.get(CONF_REMOVE, []))
-            return self._save(**{CONF_STOPS: [s for s in stops if stop_key(s) not in remove]})
-        options = [{"label": f"{s['name']} ({', '.join(s['tpc_codes'])})", "value": stop_key(s)} for s in stops]
-        return self.async_show_form(
-            step_id="remove_stops",
-            data_schema=vol.Schema(
-                {
-                    vol.Optional(CONF_REMOVE, default=[]): _select(options, multiple=True),
-                }
-            ),
-        )
+            chosen = set(self._picked_in_places(user_input, CONF_REMOVE))
+            gone = [s for s in stops if stop_key(s) in chosen]
+            kept = [s for s in stops if stop_key(s) not in chosen]
+            if gone:
+                notice = view.removed(
+                    self._t("flow_removed", stops=self._count(len(gone))), [s["name"] for s in gone]
+                )
+                title = self._t("flow_still_active", stops=self._count(len(kept))) if kept else self._t("flow_none_left")
+                summary = view.kept(title, [s["name"] for s in kept])
+                return self._save("stops_removed", summary, notice, **{CONF_STOPS: kept})
+            errors["base"] = "nothing_selected"
+        places = await self._async_places()
+        names: dict[str, str] = {}
+        if len(places) > 1:
+            fields, names = self._place_fields(places, CONF_REMOVE, multiple=True)
+        else:
+            options = [{"label": s["name"], "value": stop_key(s)} for s in stops]
+            fields = {vol.Optional(CONF_REMOVE, default=[]): _select(options, multiple=True)}
+        return await self._async_form("remove_stops", view.STOP, fields, errors, **names)
 
     # ------------------------------------------------------------ settings
-    def _settings_schema(self, opts: dict[str, Any]) -> vol.Schema:
-        return vol.Schema(
-            {
-                vol.Optional(CONF_PERSONS, default=opts.get(CONF_PERSONS, [])): selector.EntitySelector(
-                    selector.EntitySelectorConfig(domain=["person", "device_tracker"], multiple=True)
-                ),
-                vol.Optional(
-                    CONF_WORKDAY_ENTITY,
-                    description={"suggested_value": opts.get(CONF_WORKDAY_ENTITY)},
-                ): selector.EntitySelector(selector.EntitySelectorConfig(domain="binary_sensor")),
-                vol.Required(
-                    CONF_ZONE_COOLDOWN, default=opts.get(CONF_ZONE_COOLDOWN, DEFAULT_ZONE_COOLDOWN)
-                ): selector.NumberSelector(
-                    selector.NumberSelectorConfig(
-                        min=1, max=240, step=1, unit_of_measurement="min", mode=selector.NumberSelectorMode.BOX
-                    )
-                ),
-                vol.Required(CONF_STALE_HOURS, default=opts.get(CONF_STALE_HOURS, DEFAULT_STALE_HOURS)): _hours_selector(),
-                vol.Optional(CONF_LINE_SENSORS, default=opts.get(CONF_LINE_SENSORS, DEFAULT_LINE_SENSORS)): bool,
-                vol.Optional(CONF_MAP_LOGO, default=opts.get(CONF_MAP_LOGO, True)): bool,
-                vol.Optional(CONF_MINUTE_UPDATES, default=opts.get(CONF_MINUTE_UPDATES, True)): bool,
-                vol.Optional(CONF_LIVE_ONLY, default=opts.get(CONF_LIVE_ONLY, False)): bool,
-                vol.Optional(
-                    CONF_DELAY_EVENT_MIN, default=int(opts.get(CONF_DELAY_EVENT_MIN, DEFAULT_DELAY_EVENT_MIN))
-                ): selector.NumberSelector(
-                    selector.NumberSelectorConfig(min=1, max=60, step=1, mode=selector.NumberSelectorMode.BOX)
-                ),
-                vol.Required(CONF_SECTION_DEFAULTS): section(
-                    vol.Schema(
-                        {
-                            **_defaults_fields(opts),
-                            vol.Required(CONF_APPLY_EXISTING, default=False): selector.BooleanSelector(),
-                        }
-                    ),
-                    {"collapsed": False},
-                ),
-                vol.Required(CONF_SECTION_PROTECTION): section(
-                    vol.Schema(_protection_fields(opts)),
-                    {"collapsed": True},
-                ),
-            }
-        )
+    def _settings_fields(self, opts: dict[str, Any]) -> dict[Any, Any]:
+        def group(fields: dict[Any, Any]) -> section:
+            return section(vol.Schema(fields), {"collapsed": True})
 
-    async def _async_apply_defaults_to_existing(self, d: dict[str, Any]) -> None:
-        """Apply the defaults to the existing stops (via the services of their entities)."""
-        await _async_apply_stop_settings(self.hass, self._stops(), d, radius=True)
+        return {
+            vol.Required(CONF_FOLLOW): group(
+                {
+                    **self._persons_field(opts.get(CONF_PERSONS) or []),
+                    **_presence_fields(opts),
+                }
+            ),
+            vol.Required(CONF_PRESENCE): group(
+                {
+                    vol.Optional(CONF_RADIUS, default=get_defaults(opts)[CONF_DEFAULT_RADIUS]): _meters(),
+                    vol.Optional(
+                        CONF_ZONE_COOLDOWN, default=int(opts.get(CONF_ZONE_COOLDOWN, DEFAULT_ZONE_COOLDOWN))
+                    ): _number(1, 240, 1, "min"),
+                }
+            ),
+            vol.Required(CONF_WORKDAYS): group(
+                {
+                    vol.Optional(
+                        CONF_WORKDAY_ENTITY, description={"suggested_value": opts.get(CONF_WORKDAY_ENTITY)}
+                    ): selector.EntitySelector(selector.EntitySelectorConfig(domain=["binary_sensor", "calendar"])),
+                }
+            ),
+            vol.Required(CONF_DISPLAY): group(
+                {
+                    vol.Optional(
+                        CONF_STALE_HOURS, default=int(opts.get(CONF_STALE_HOURS, DEFAULT_STALE_HOURS))
+                    ): _number(1, 168, 1, "h"),
+                    vol.Optional(
+                        CONF_DELAY_EVENT_MIN, default=int(opts.get(CONF_DELAY_EVENT_MIN, DEFAULT_DELAY_EVENT_MIN))
+                    ): _number(1, 60, 1, "min"),
+                    vol.Optional(CONF_MINUTE_UPDATES, default=bool(opts.get(CONF_MINUTE_UPDATES, True))): bool,
+                    vol.Optional(CONF_LIVE_ONLY, default=bool(opts.get(CONF_LIVE_ONLY, False))): bool,
+                    vol.Optional(
+                        CONF_LINE_SENSORS, default=bool(opts.get(CONF_LINE_SENSORS, DEFAULT_LINE_SENSORS))
+                    ): bool,
+                    vol.Optional(CONF_MAP_LOGO, default=bool(opts.get(CONF_MAP_LOGO, True))): bool,
+                }
+            ),
+            vol.Required(CONF_SECTION_PROTECTION): group(_protection_fields(opts)),
+        }
 
     async def async_step_settings(self, user_input: dict[str, Any] | None = None):
-        opts = dict(self.config_entry.options)
-        if user_input is not None:
-            defaults_in = dict(user_input.get(CONF_SECTION_DEFAULTS, {}))
-            apply = bool(defaults_in.pop(CONF_APPLY_EXISTING, False))
-            cleaned = _clean_defaults(defaults_in)
-            protection = get_protection(dict(user_input.get(CONF_SECTION_PROTECTION, {})))
-            if apply:
-                await self._async_apply_defaults_to_existing(cleaned)
-            return self._save(
-                **cleaned,
-                **protection,
-                **{
-                    CONF_PERSONS: list(user_input.get(CONF_PERSONS, [])),
-                    CONF_ZONE_COOLDOWN: int(user_input.get(CONF_ZONE_COOLDOWN, DEFAULT_ZONE_COOLDOWN)),
-                    CONF_WORKDAY_ENTITY: user_input.get(CONF_WORKDAY_ENTITY) or None,
-                    CONF_MAP_LOGO: bool(user_input.get(CONF_MAP_LOGO, True)),
-                    CONF_MINUTE_UPDATES: bool(user_input.get(CONF_MINUTE_UPDATES, True)),
-                    CONF_LIVE_ONLY: bool(user_input.get(CONF_LIVE_ONLY, False)),
-                    CONF_DELAY_EVENT_MIN: int(user_input.get(CONF_DELAY_EVENT_MIN, DEFAULT_DELAY_EVENT_MIN)),
-                    CONF_STALE_HOURS: int(user_input[CONF_STALE_HOURS]),
-                    CONF_LINE_SENSORS: bool(user_input.get(CONF_LINE_SENSORS, DEFAULT_LINE_SENSORS)),
-                },
-            )
-        return self.async_show_form(step_id="settings", data_schema=self._settings_schema(opts))
+        await self._async_load_texts()
+        opts = self._options()
+        if user_input is None:
+            return await self._async_form("settings", view.SETTINGS, self._settings_fields(opts))
+        parts = {part: user_input.get(part) or {} for part in SETTINGS_PARTS}
+        given = {
+            **parts[CONF_DISPLAY],
+            **parts[CONF_SECTION_PROTECTION],
+            CONF_WORKDAY_ENTITY: parts[CONF_WORKDAYS].get(CONF_WORKDAY_ENTITY),
+            CONF_PERSONS: _picked_persons(parts[CONF_FOLLOW].get(CONF_PERSONS)),
+            CONF_IGNORE_ACTIVITIES: parts[CONF_FOLLOW].get(CONF_IGNORE_ACTIVITIES, DEFAULT_IGNORE_ACTIVITIES),
+            CONF_DEFAULT_RADIUS: parts[CONF_PRESENCE].get(CONF_RADIUS, get_defaults(opts)[CONF_DEFAULT_RADIUS]),
+            CONF_ZONE_COOLDOWN: parts[CONF_PRESENCE].get(CONF_ZONE_COOLDOWN, DEFAULT_ZONE_COOLDOWN),
+        }
+        old, new = _general_settings(opts), _general_settings(given)
+        changed = {key for key, value in new.items() if value != old[key]}
+        followers = await self._async_apply_radius(old[CONF_DEFAULT_RADIUS], new[CONF_DEFAULT_RADIUS])
+        notice = "" if changed else view.info(self._t("flow_nothing_changed"))
+        return self._save("settings_saved", self._settings_summary(new, changed, followers), notice, **new)
+
+    async def _async_apply_radius(self, old: int, new: int) -> set[str]:
+        """Stops that still have the general radius follow it; a stop with its own radius keeps that."""
+        followers = []
+        for stop in self._existing():
+            self._edit_key = stop_key(stop)
+            if _clamp_radius(self._state("number", "proximity_radius"), old) == old:
+                followers.append(stop)
+        if new != old:
+            await _async_apply_stop_settings(self.hass, followers, {CONF_DEFAULT_RADIUS: new})
+        return {stop_key(stop) for stop in followers}
+
+    def _settings_summary(self, new: dict[str, Any], changed: set[str], radius_followers: set[str]) -> str:
+        """Only what has changed, in the order of the screen."""
+        rows = []
+        if CONF_PERSONS in changed:
+            rows.append((self._t("flow_persons"), self._persons_html({CONF_PERSONS: new[CONF_PERSONS]})))
+        if CONF_IGNORE_ACTIVITIES in changed:
+            names = [self._t(f"flow_activity_{a}") for a in new[CONF_IGNORE_ACTIVITIES] if a in ACTIVITIES]
+            rows.append((self._t("flow_not_during"), view.badges(names) or view.escape(self._t("none"))))
+        if CONF_DEFAULT_RADIUS in changed:
+            rows.append(self._radius_row(new[CONF_DEFAULT_RADIUS]))
+        for key, (part, unit) in OTHER_SETTINGS.items():
+            if key not in changed:
+                continue
+            value = new[key]
+            if key == CONF_WORKDAY_ENTITY:
+                rows.append((self._t("flow_workdays"), view.escape(self._names([value]) if value else self._t("none"))))
+                continue
+            if isinstance(value, bool):
+                text = self._t("flow_on" if value else "flow_off")
+            else:
+                text = f"{value:g} {self._texts.get(f'component.{DOMAIN}.selector.unit.unit_of_measurement.{unit}', unit)}".strip()
+            label = self._texts.get(f"component.{DOMAIN}.options.step.settings.sections.{part}.data.{key}", key)
+            rows.append((label, view.escape(text)))
+        if stops := [
+            stop for stop in self._existing()
+            if CONF_IGNORE_ACTIVITIES in changed  # those are the same for every stop
+            or (CONF_PERSONS in changed and CONF_PERSONS not in stop)
+            or (CONF_DEFAULT_RADIUS in changed and stop_key(stop) in radius_followers)
+        ]:
+            rows.append((self._t("flow_applies_to"), view.escape(self._count(len(stops)))))
+        return view.rows(rows)

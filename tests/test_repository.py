@@ -1,4 +1,5 @@
 """Bewaakt de HACS-/hassfest-vereisten van de repository (zonder Home Assistant te starten)."""
+import hashlib
 import json
 import re
 import struct
@@ -108,9 +109,10 @@ def test_translations_in_sync():
     assert en == nl
 
 
-def test_unknown_stop_marker_present():
+@pytest.mark.parametrize("status", ["live", "timetable", "no_info", "closed"])
+def test_a_marker_per_status(status):
     from PIL import Image  # noqa: PLC0415
-    im = Image.open(INTEGRATION / "static" / "stop_unknown.png")
+    im = Image.open(INTEGRATION / "static" / f"stop_{status}.png")
     assert im.size == (256, 256)
 
 
@@ -217,3 +219,29 @@ def test_release_notes_include_versions_without_own_release():
     first = module.notes("0.8.3", "0")
     assert "## Also included: 0.2.0" in first and "## Also included: 0.6.x" in first
     assert "Also included" not in module.notes("0.10.1", "0.10.0")
+
+
+def test_marker_address_changes_with_the_markers():
+    """After changing a marker, put the new value in sensor.MARKERS and in the script of the card."""
+    pictures = sorted((INTEGRATION / "static").glob("stop_*.png"))
+    value = hashlib.sha256(b"".join(p.read_bytes() for p in pictures)).hexdigest()[:8]
+    assert f'MARKERS = "{value}"' in (INTEGRATION / "sensor.py").read_text(encoding="utf-8")
+    script = (INTEGRATION / "static" / "ovapi-departure-board.js").read_text(encoding="utf-8")
+    assert f"stop_timetable.png?v={value}" in script
+
+
+def test_readme_works_in_the_marketplace():
+    """HACS and the Marketplace show the README without the repository around it, and links within it do nothing there."""
+    base = "https://github.com/GruttePier013/OVapi-stops-and-timetables/blob/main/"
+    raw = "https://raw.githubusercontent.com/GruttePier013/OVapi-stops-and-timetables/main/"
+    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    links = re.findall(r"\]\(([^)\s]+)\)", text) + re.findall(r'(?:href|src|srcset)="([^"]+)"', text)
+    assert links and all(link.startswith("https://") for link in links)
+    for link in links:
+        if link.startswith((base, raw)):
+            path, _, anchor = link.removeprefix(base).removeprefix(raw).partition("#")
+            assert (ROOT / path).is_file(), link
+            headings = re.findall(r"^#+ (.+)$", (ROOT / path).read_text(encoding="utf-8"), re.M) if anchor else []
+            slugs = {re.sub(r"[^\w\- ]", "", h.lower()).replace(" ", "-") for h in headings}
+            assert not anchor or anchor in slugs, link
+    assert text.count("ha-marketplace:exclude-start") == text.count("ha-marketplace:exclude-end") == 1

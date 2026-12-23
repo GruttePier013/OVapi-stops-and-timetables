@@ -1,4 +1,4 @@
-"""Profiles: one choice per stop that sets its refresh settings (instead of seven separate settings)."""
+"""What a stop is used for, and the start values of its refresh settings."""
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -11,12 +11,59 @@ from .const import (
     CONF_DEFAULT_SCHEDULE,
     CONF_DEFAULT_ZONE_INTERVAL,
     CONF_DEFAULT_ZONE_STOP_AFTER,
+    CONF_PROFILE,
+    CONF_SETTINGS,
 )
 from .defaults import get_defaults
 
-PROFILE_DEFAULT = "default"  # the general defaults (Configure -> Settings)
-PROFILE_KEEP = "keep"  # editing a stop: keep its current settings
+# What the flow asks: one use sets the settings of the stop that belong together; ``custom`` shows them all.
+ROUTINE, OCCASIONAL, BOARD, CUSTOM = "routine", "occasional", "board", "custom"
+USES: dict[str, dict[str, Any]] = {
+    # around the house, to work or school: in rush hours, and when someone walks to the stop
+    ROUTINE: {
+        CONF_DEFAULT_SCHEDULE: "every_30_min_rush",
+        CONF_DEFAULT_REFRESH_WHEN_EMPTY: False,
+        CONF_DEFAULT_REFRESH_ON_ZONE: True,
+        CONF_DEFAULT_APPROACH_ONLY: True,
+        CONF_DEFAULT_ZONE_INTERVAL: "every_2_min",
+        CONF_DEFAULT_ZONE_STOP_AFTER: "30_min",
+    },
+    # only the Refresh button, the action or an automation
+    OCCASIONAL: {
+        CONF_DEFAULT_SCHEDULE: "never",
+        CONF_DEFAULT_REFRESH_WHEN_EMPTY: False,
+        CONF_DEFAULT_REFRESH_ON_ZONE: False,
+    },
+    # a wall panel: every hour, and when the board runs empty; it does not matter who is near
+    BOARD: {
+        CONF_DEFAULT_SCHEDULE: "hourly",
+        CONF_DEFAULT_REFRESH_WHEN_EMPTY: True,
+        CONF_DEFAULT_REFRESH_ON_ZONE: False,
+    },
+}
 
+
+def use_of(values: Mapping[str, Any], *, without_zone: bool = False) -> str:
+    """The use that these settings belong to; ``without_zone``: a routine stop that has a reason not to look at the zone."""
+    for use, wanted in USES.items():
+        if all(values.get(key) == value for key, value in wanted.items()):
+            return use
+    if without_zone and values == {**values, **settings_of(ROUTINE, zone=False)}:
+        return ROUTINE
+    return CUSTOM
+
+
+def settings_of(use: str, *, zone: bool = True) -> dict[str, Any]:
+    """The settings of a use; without the zone only those that still matter."""
+    values = dict(USES[use])
+    if values[CONF_DEFAULT_REFRESH_ON_ZONE] and not zone:
+        values[CONF_DEFAULT_REFRESH_ON_ZONE] = False
+        for key in (CONF_DEFAULT_APPROACH_ONLY, CONF_DEFAULT_ZONE_INTERVAL, CONF_DEFAULT_ZONE_STOP_AFTER):
+            values.pop(key)
+    return values
+
+
+# Chosen when a stop was added with 1.2.x; since 1.3.0 the flow stores ``settings``.
 # Each profile sets these settings of the stop; the zone radius stays the general default.
 PROFILES: dict[str, dict[str, Any]] = {
     # the stop near home: refresh when you walk to it, nothing else
@@ -65,21 +112,15 @@ PROFILES: dict[str, dict[str, Any]] = {
         CONF_DEFAULT_ZONE_STOP_AFTER: "30_min",
     },
 }
-NEW_STOP_PROFILES = [PROFILE_DEFAULT, *PROFILES]
-EDIT_STOP_PROFILES = [PROFILE_KEEP, PROFILE_DEFAULT, *PROFILES]
 
 
 def stop_defaults(options: Mapping[str, Any] | None, stop: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """Start values of a stop's settings: the general defaults, overridden by the stop's profile."""
+    """Start values of a stop's settings: the general defaults, then its 1.2.x profile, then its own choices."""
     values = get_defaults(options)
-    profile = (stop or {}).get("profile")
-    if profile in PROFILES:
+    stop = stop or {}
+    if (profile := stop.get(CONF_PROFILE)) in PROFILES:
         values.update(PROFILES[profile])
+    own = stop.get(CONF_SETTINGS)
+    if isinstance(own, Mapping):
+        values = get_defaults({**values, **{k: v for k, v in own.items() if k in values}})
     return values
-
-
-def profile_values(options: Mapping[str, Any] | None, profile: str) -> dict[str, Any] | None:
-    """The settings a profile chosen in the flow stands for; None for 'keep'."""
-    if profile == PROFILE_KEEP:
-        return None
-    return stop_defaults(options, {"profile": profile})

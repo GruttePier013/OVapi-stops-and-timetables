@@ -1,7 +1,8 @@
-"""Diagnostics download: configuration, health state and the raw OVapi responses (locations are redacted)."""
+"""Diagnostics download: configuration, health state and the OVapi answers, without what tells which stops these are."""
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
@@ -11,48 +12,35 @@ from homeassistant.helpers.device_registry import DeviceEntry
 from .api import TLS_VERIFICATION
 from .const import DOMAIN
 from .coordinator import DutchBusConfigEntry, StopCoordinator
+from .privacy import error_text, line_labels, shown_answer, shown_departure, shown_stop
+from .stops import CONF_STOPS, get_stops
 
-# Distances count as locations: a named stop plus its distance to home (or to a person) gives away where
-# someone lives. Diagnostics are built on every download and never stored, so this applies to every download.
+# Stops have a number here and no name, code, destination or place, and refreshes have no time: a refresh because
+# someone came near tells when that person was at the stop. What is redacted below is a second line of defence.
 TO_REDACT = {
     "lat", "lon", "latitude", "longitude", "Latitude", "Longitude", "person_entities", "persons",
-    "address", "coordinates", "location", "marker", "nearest_entity",
-    "distance_m", "nearest_m", "walking_time_min",
+    "address", "coordinates", "location", "marker", "nearest_entity", "name", "town", "origin", "stop_code",
+    "destination", "destinations", "distance_m", "nearest_m", "walking_time_min",
 }
 RAW_PASSES_PER_STOP = 5  # enough to see the OVapi format, without a 200 kB download
 
 
-def _trim_passes(answer: Any) -> Any:
-    """Keep the first RAW_PASSES_PER_STOP passes (by expected departure) of one timing point answer."""
-    if not isinstance(answer, dict) or not isinstance(answer.get("Passes"), dict):
-        return answer
-    passes = answer["Passes"]
-    first = sorted(passes, key=lambda k: str((passes[k] or {}).get("ExpectedDepartureTime", "")))[:RAW_PASSES_PER_STOP]
-    return {**answer, "Passes": {k: passes[k] for k in first}, "passes_total": len(passes)}
-
-
-async def _raw_response(c: StopCoordinator) -> dict[str, Any]:
+async def _raw_response(c: StopCoordinator, label: Callable[[Any], str]) -> dict[str, Any]:
     """Fetch the raw OVapi answer now (not kept in memory between refreshes)."""
     try:
         results = await c.api.async_fetch_group(c.tpc_codes)
     except Exception as err:  # noqa: BLE001
-        return {"error": str(err)}
+        return {"error": error_text(err)}
     return {
-        code: (
-            _trim_passes(res[code])
-            if isinstance(res, dict) and code in res
-            else str(res)
-            if isinstance(res, BaseException)
-            else None
-        )
-        for code, res in results.items()
+        f"code {n}": shown_answer(res.get(code) if isinstance(res, dict) else res, RAW_PASSES_PER_STOP, label)
+        for n, (code, res) in enumerate(results.items(), 1)
     }
 
 
 async def _stop_diagnostics(c: StopCoordinator) -> dict[str, Any]:
-    view = c.view()
+    view, label = c.view(), line_labels()
     return {
-        "config": c.stop,
+        "config": shown_stop(c.stop, label),
         "health": {
             "last_update_success": c.last_update_success,
             "consecutive_errors": c.consecutive_failures,
@@ -84,12 +72,14 @@ async def _stop_diagnostics(c: StopCoordinator) -> dict[str, Any]:
         },
         "refresh": {
             "last_trigger": c.last_fetch_trigger,
-            "departure_refresh_at": c.departure_refresh_at.isoformat() if c.departure_refresh_at else None,
-            "triggers": list(c.triggers),  # newest first; codes are explained in const.py and the README
+            "departure_refresh_planned": c.departure_refresh_at is not None,
+            # newest first; the codes are explained in const.py and the documentation
+            "triggers": [{k: v for k, v in t.items() if k != "at"} for t in c.triggers],
         },
         "departures_in_view": len(view),
-        "first_departures": view[:3],
-        "raw_response": await _raw_response(c),
+        "status": c.stop_status(),
+        "first_departures": [shown_departure(d, label) for d in view[:3]],
+        "raw_response": await _raw_response(c, label),
     }
 
 
@@ -97,7 +87,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: DutchBu
     data = entry.runtime_data
     return async_redact_data(
         {
-            "options": dict(entry.options),
+            "options": {**entry.options, CONF_STOPS: len(get_stops(entry))},
             "api": {
                 "consecutive_errors": data.api.consecutive_errors,
                 "outage": data.api.outage,
@@ -112,13 +102,15 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: DutchBu
                     "since": data.api.tls_since,
                     "error": data.api.tls_error,
                 },
-                "rejected_codes": data.api.rejected_codes,  # code -> seconds it is still left out
+                "rejected_codes": len(data.api.rejected_codes),  # left out for now
                 "counters": dict(data.api.stats),  # since the last restart of Home Assistant
             },
             "ndov_file": await data.api.async_chb_info(),
+            "timetables": data.api.usual.info(),
+            "messages": data.api.alerts.info(),
             "stops": dict(
                 zip(
-                    data.coordinators,
+                    (c.log_name for c in data.coordinators.values()),
                     await asyncio.gather(*(_stop_diagnostics(c) for c in data.coordinators.values())),
                     strict=True,
                 )

@@ -1,6 +1,9 @@
 """Persistent bookkeeping per stop: since when does OVapi return nothing at all, and its recent refresh triggers."""
 from __future__ import annotations
 
+import hashlib
+import hmac
+import secrets
 from datetime import datetime
 from typing import Any
 
@@ -12,6 +15,14 @@ from .const import DOMAIN, TRIGGER_HISTORY
 
 STORE_VERSION = 1
 SAVE_DELAY = 30  # seconds: changes are rare, so one delayed write is enough
+SECRET = "#secret"  # in the store, next to the stops
+_secret = {"value": secrets.token_hex(16)}  # of this installation; the stored one takes its place
+
+
+def public_id(key: str) -> str:
+    """An id of a stop that does not tell which stop it is: Home Assistant puts the ids of repair issues in the
+    diagnostics download. It stays the same, so a repair issue you ignored stays ignored."""
+    return hmac.new(_secret["value"].encode(), key.encode(), hashlib.sha256).hexdigest()[:12]
 
 
 class StopHealth:
@@ -25,6 +36,13 @@ class StopHealth:
         data = await self._store.async_load()
         if isinstance(data, dict):
             self._empty_since = {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str)}
+        if stored := self._empty_since.pop(SECRET, None):
+            _secret["value"] = stored
+        else:
+            self._save()
+
+    def _save(self) -> None:
+        self._store.async_delay_save(lambda: {**self._empty_since, SECRET: _secret["value"]}, SAVE_DELAY)
 
     def empty_since(self, key: str) -> datetime | None:
         raw = self._empty_since.get(key)
@@ -38,7 +56,7 @@ class StopHealth:
             return  # keep the first moment
         else:
             self._empty_since[key] = when.isoformat()
-        self._store.async_delay_save(lambda: dict(self._empty_since), SAVE_DELAY)
+        self._save()
 
 
 def get_health(hass: HomeAssistant) -> StopHealth:

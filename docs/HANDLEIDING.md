@@ -1,4 +1,4 @@
-# Handleiding: OVapi bus departures in Home Assistant
+# Handleiding: OV-vertrektijden
 
 Zie in Home Assistant **wanneer je bus echt vertrekt**: realtime vertrektijden van bussen (en eventueel
 trams, metro's en veerboten) via [OVapi](https://v0.ovapi.nl). Deze handleiding gaat stap voor stap van
@@ -29,16 +29,16 @@ of uitvalt. Reken op 10 tot 15 minuten.
 ## Wat kan het?
 
 - 🗺️ **Haltes op de kaart:** elke halte is een marker met de volgende bus als status; de marker verandert als de gegevens verouderd zijn.
-- 🔍 **Haltes zoeken** op plaats of straat op een kaart, één halte per rijrichting. Typefouten worden verbeterd.
-- 🚌 **Per halte:** vertrektijden met vertraging en lijn, de volgende vertrektijd, lijnen, eventueel een sensor per lijn, en een indicator *Live vertrek*.
+- 🔍 **Haltes zoeken** op adres, haltenaam, TPC-code of op de kaart, één halte per rijrichting. Typefouten worden verbeterd.
+- 🚌 **Per halte:** vertrektijden met vertraging en lijn, de volgende vertrektijd, lijnen, eventueel een sensor per lijn, en een indicator *Rijdend voertuig*.
 - ♿ **Per vertrek:** soort vervoer, rolstoeltoegankelijkheid en het rit-id van OVapi, als de vervoerder die meestuurt.
 - 📍 **Op tijd verversen in plaats van continu pollen:** standaard wordt niets opgehaald; ververs met de knop, een schema, of automatisch als een persoon of apparaat in de zone van de halte komt.
 - 🪧 **Vertrekbordkaart** voor je dashboard, met aftellen, vertraging, live voertuigen en vervallen ritten (stap 10).
-- 🧭 **Profielen:** één keuze per halte (*Halte bij huis*, *Woon-werk*, *Vertrekbord*, *Af en toe*) zet de vernieuwingsinstellingen.
+- 🧭 **Vernieuwen dat bij de halte past:** kies waarvoor je de halte gebruikt (dagelijkse routine, af en toe, vertrekbord) of stel alles zelf in. Langsrijden of -fietsen telt niet mee (companion-app).
 - 🔔 **Gebeurtenissen** bij uitgevallen, vertraagde en live bussen, met de reden van de vervoerder.
 - 🗣️ **Assist:** "Wanneer gaat de bus?" (stap 11).
 - 🛡️ **Zuinig voor OVapi:** haltes delen zo veel mogelijk één verzoek, automatische aanroepen worden gespreid, met back-off per halte, een globale pauze bij herhaalde fouten en volledig respect voor HTTP 429.
-- 🩺 **Reparaties en diagnostiek** (locaties afgeschermd).
+- 🩺 **Reparaties en diagnostiek** (zonder je haltes, locaties en personen).
 
 **Inhoud**
 
@@ -69,9 +69,7 @@ of uitvalt. Reken op 10 tot 15 minuten.
 - Voor verversen in de zone: een of meer **personen** of **apparaten** (`device_tracker`) met een locatie.
 
 **Welke haltes werken?** Bus-, tram-, metro- en veerhaltes in Nederland waarvoor OVapi realtime gegevens
-heeft. **Treinen niet:** OVapi heeft geen realtime NS-gegevens. Gebruik daarvoor de ingebouwde integratie
-[Nederlandse Spoorwegen (NS)](https://www.home-assistant.io/integrations/nederlandse_spoorwegen/) van Home
-Assistant (gratis NS-API-sleutel). Of een bus echt rijdt, hangt af van wat de vervoerder doorgeeft: een
+heeft. **Treinen nog niet:** OVapi heeft daar geen realtime gegevens van. Of een bus echt rijdt, hangt af van wat de vervoerder doorgeeft: een
 vertrek zonder rijdende bus is alleen een tijd uit de dienstregeling (`live: false`).
 
 ## 2. Hoe het werkt
@@ -85,13 +83,18 @@ Tussen twee verversingen tellen de minuten tot vertrek vanzelf af, en vertrokken
 
 ## 3. Installeren
 
-**Via HACS:**
+**Via de Home Assistant Marketplace (vanaf 2026.11):**
 
-[![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=GruttePier013&repository=OVapi-stops-and-timetables&category=integration)
+[![Open OV Timetables in de Marketplace van je Home Assistant.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=GruttePier013&repository=OVapi-stops-and-timetables&category=integration)
 
-1. HACS → ⋮ → *Aangepaste repositories* → `https://github.com/GruttePier013/OVapi-stops-and-timetables`, type *Integratie*.
-2. Zoek **OVapi bus departures** → *Downloaden* → herstart Home Assistant.
-3. Instellingen → Apparaten & diensten → *Integratie toevoegen* → **OVapi bus departures**.
+1. Gebruik de knop, of ga naar **Instellingen → Marketplace** en zoek **OV Timetables**.
+2. Kies **Installeren**. De setup opent vanzelf. Liever later? Dan staat hij onder Instellingen → Apparaten & diensten →
+   *Integratie toevoegen* → **OV-vertrektijden**.
+
+De Marketplace is de opvolger van HACS en heeft overgenomen wat je met HACS had geïnstalleerd.
+
+**Home Assistant 2026.3 tot en met 2026.10** heeft nog geen Marketplace. Gebruik je HACS, zoek daar dan **OV Timetables**,
+download hem en herstart Home Assistant. Anders installeer je hem met de hand.
 
 **Handmatig:** download `ovapi_bus_departures.zip` uit de
 [nieuwste release](https://github.com/GruttePier013/OVapi-stops-and-timetables/releases/latest), pak hem uit
@@ -103,31 +106,48 @@ in `config/custom_components/ovapi_bus_departures/` en herstart Home Assistant. 
 
 ## 4. Haltes toevoegen
 
-1. Kies **Haltes zoeken in een zone op de kaart**, of **Halte toevoegen via TPC-code** als je de OVapi-code al weet.
-2. Typ een plaats (`Voorbeeldstad`) of straat + plaats en druk op Enter. Typefouten worden
-   verbeterd; het veld toont dan de juiste spelling. Verplaats de pin en pas de cirkel aan
-   (50–5000 m). Vink eventueel tram, metro of veerboot aan.
-3. Vink de haltes aan. De eerste keer wordt het haltebestand van
-   [NDOV Loket](https://data.ndovloket.nl/haltes/) gedownload (ongeveer 13 MB). Je ziet maximaal
-   25 rijrichtingen; maak de straal kleiner om de rest te zien.
-4. Per halte: een naam, de lijnen die je wilt (leeg = alle), eventueel alleen bepaalde bestemmingen, een
-   **profiel** en een **ruimte**:
+Tijdens het toevoegen laat een lijn bovenaan zien waar je bent: *Setup → Halte → Instellingen → Voltooien*.
 
-   | Profiel | Zet |
+1. De eerste keer wordt het haltebestand van [NDOV Loket](https://data.ndovloket.nl/haltes/) gedownload
+   (ongeveer 13 MB).
+2. **Algemene vragen**, één keer: wie je wilt volgen (standaard *Iedereen*), en onder *Meer opties* de afstand die als
+   ‘in de buurt’ telt en de [activiteit](#7-verversen) uit de companion-app. Later aanpassen kan via
+   *Configureren → Instellingen*.
+3. **Halte toevoegen.** In het veld staat het adres van je Home Assistant-thuis; zoek meteen, of typ een ander adres,
+   een haltenaam (`Neude, Utrecht`) of een TPC-code. *Selecteren via kaart-modus*: de pin volgt het adres dat
+   je typt, en als je de pin verplaatst, verandert het adres mee. Sleep de rand van de cirkel om dichterbij of verder weg te zoeken. *Meer opties*: het soort vervoer en het haltebestand opnieuw ophalen.
+4. **Kies je haltes.** Elke rijrichting is een eigen halte. Je ziet er maximaal 25. Er wordt standaard binnen 500 m
+   gezocht (de cirkel op de kaart). Niets gevonden? Dan kun je op hetzelfde scherm nog eens zoeken met een twee keer zo grote
+   afstand, die je zelf kunt aanpassen.
+   Geen lijnen in de dienstregeling én geen actuele vertrektijden? Dan krijg je een waarschuwing dat de halte niet in
+   gebruik lijkt, met de keuze om een andere te zoeken, zonder deze halte verder te gaan of hem toch toe te voegen.
+   Elk soort vervoer heeft een eigen kleur. Een gevulde lijn heeft nu actuele tijden, een lijn met alleen een rand staat in de
+   dienstregeling; dat staat ook onder *Legenda*. Haltes waarvoor OVapi geen vertrektijden geeft, staan onderaan bij *Niet getoond*.
+5. **Waarvoor gebruik je deze halte?** Eén keuze zet alle instellingen voor het vernieuwen goed:
+
+   | Gebruik | Vernieuwt |
    |---|---|
-   | *Algemene standaardwaarden* | de standaardwaarden van *Configureren → Instellingen* |
-   | *Halte bij huis* | geen schema; verversen als je ernaartoe loopt |
-   | *Woon-werk, ochtend* | elke 30 min 06–09 + als je ernaartoe loopt |
-   | *Woon-werk, avond* | elke 30 min 16–19 + als je ernaartoe loopt |
-   | *Vertrekbord* | elk uur en als het bord leeg raakt (06–22), voor een wandpaneel |
-   | *Af en toe* | alleen de knop *Vernieuwen* of je eigen automatisering |
+   | *Dagelijkse routine* | elke 30 min in de spits (06–09 en 16–19), en elke 2 min als iemand naar de halte loopt |
+   | *Af en toe* | alleen met de knop *Vernieuwen* of je eigen automatisering |
+   | *Vertrekbord* | elk uur, en als er geen vertrektijden meer zijn |
+   | *Zelf instellen* | je kiest alle instellingen in het volgende scherm |
 
-   Elke instelling blijft daarna aan te passen op het apparaat van de halte. Met *Halte bewerken* zet je
-   opnieuw een profiel (*Huidige instellingen houden* verandert niets) of verplaats je het apparaat naar een
-   andere ruimte.
+   Ligt de halte in je thuiszone, dan wordt niet gekeken wie er in de buurt is; iedereen die thuis is zou altijd meetellen.
+   *Meer opties → Zone-nadering gebruiken*: kies voor wie deze halte vernieuwt (begint met de personen van *Instellingen*;
+   *Iedereen* zolang je niemand kiest), of zet het uit: dan volgt deze halte niemand.
+6. Een **samenvatting** toont wat er gemaakt is. De eerste keer kun je daar ook de naam en ruimte aanpassen.
 
-Later aanpassen gaat via **Configureren**: *Haltes zoeken*, *Halte toevoegen via TPC-code*,
-*Halte bewerken*, *Haltes verwijderen*, *Instellingen*.
+Klik op *Terug* of op een eerdere stap in de lijn bovenaan om terug te gaan (niet tijdens de allereerste installatie).
+
+Alles is later aan te passen via **Configureren**, met je haltes per plaats: *Halte toevoegen*, *Halte bewerken* (naam, lijnen, gebruik
+en personen), *Marker verplaatsen*, *Haltes verwijderen* en *Instellingen*. Bij *Halte bewerken* zijn alle lijnen al ingevuld:
+klik een lijn weg om hem te verbergen. Het getal bij *Selecteer specifieke dienstregelingen (12)* is het aantal lijnen van de halte. Fijnere instellingen en de
+ruimte staan op het apparaat van de halte.
+
+Op de pagina van de integratie staan je haltes **per provincie**, met het aantal haltes erachter: *Utrecht (3)*. De
+provincie volgt uit de positie van de halte en wordt op je eigen systeem bepaald; ruimtes en labels blijven van jou. Je
+kunt een groep hernoemen. **Verwijder je een groep, dan verwijder je ook de haltes erin.** Dit werkt met een recente
+Home Assistant (getest met 2026.10 en 2026.12); een oudere toont één lijst.
 
 ## 5. Halte op de kaart
 
@@ -135,10 +155,21 @@ De sensor **Halte op kaart** heeft een positie en een logo, en verschijnt dus al
 
 | Marker | Wanneer |
 |:---:|---|
-| <img src="../custom_components/ovapi_bus_departures/static/stop_marker.png" width="44" alt="Halte"> | actuele busgegevens |
-| <img src="../custom_components/ovapi_bus_departures/static/stop_unknown.png" width="44" alt="Halte met vraagteken"> | *Refresh data*: verouderd of geen bus meer; druk op *Vernieuwen* |
+| <img src="../custom_components/ovapi_bus_departures/static/stop_live.png" width="44" alt="Groen"> | er is een GPS-locatie en er komen updates van het rijdende voertuig; de tijden zijn actueel |
+| <img src="../custom_components/ovapi_bus_departures/static/stop_timetable.png" width="44" alt="Blauw"> | alleen de dienstregeling is bekend |
+| <img src="../custom_components/ovapi_bus_departures/static/stop_no_info.png" width="44" alt="Oranje"> | onduidelijk probleem: geen live tijden en geen dienstregeling, door een API-storing bij deze halte of iets anders |
+| <img src="../custom_components/ovapi_bus_departures/static/stop_closed.png" width="44" alt="Rood"> | de vervoerder heeft deze halte voor een periode gesloten |
 
-Zet hem in een kaartkaart via YAML; de visuele editor toont alleen personen en zones:
+Het attribuut `status` geeft hetzelfde als tekst: `live`, `timetable`, `no_info` of `closed`.
+
+De status van een vervallen halte is `Vervallen t/m 1 apr`, of alleen `Vervallen` als de vervoerder geen einddatum
+noemt. `Data vernieuwen` betekent: druk op *Vernieuwen*. *Onbekend* betekent dat er niets is en dat de oorzaak onduidelijk is.
+
+Bij een algemene storing van OVapi veranderen de markers niet van kleur: ze blijven zoals ze waren (blauw, want of er iets
+rijdt is dan niet bekend).
+
+De markers staan vanzelf op de **Kaart** in de zijbalk: Home Assistant toont daar alles wat een positie heeft. Voor een
+kaart op je eigen dashboard voeg je een *Kaart*-kaart toe en kies je de haltes, of in YAML:
 
 ```yaml
 type: map
@@ -147,20 +178,20 @@ entities:
 default_zoom: 16
 ```
 
-**Marker verplaatsen:** *Configureren → Halte bewerken*, sleep de pin (vink *Marker herstellen* aan
+**Marker verplaatsen:** *Configureren → Marker verplaatsen*, sleep de pin (vink *Marker resetten* aan
 om terug te gaan). Alleen de marker verschuift; afstanden en zones gebruiken de echte positie.
-Het **Kaart**-paneel in de zijbalk toont alleen personen, zones en trackers; gebruik dus een kaartkaart.
 
 ## 6. Entiteiten per halte
 
 | Entiteit | Inhoud |
 |---|---|
-| **Vertrektijden** | `14:05 (Line 74)`, `No departures` of `Refresh data`; het attribuut `departures` bevat alle komende bussen, `cancelled` de vervallen ritten (met `reason` en `advice`), `stale` is waar zolang de gegevens verouderd zijn |
+| **Vertrektijden** | `14:05 (Line 10)`, `No departures` of `Refresh data`; het attribuut `departures` bevat alle komende bussen, `cancelled` de vervallen ritten (met `reason` en `advice`), `stale` is waar zolang de gegevens verouderd zijn |
+| **Dienstregeling** | de dienstregeling van de hele dag, `05:53–00:41`; het attribuut `departures` bevat de geplande tijden in dezelfde vorm als *Vertrektijden* (zonder `minutes_until`), ook van wat al weg is. Verandert één keer per dag om 04:00 uur en bij een nieuwe dienstregeling. *Onbekend* tot de dienstregeling is ingelezen. |
 | **Volgende vertrek** | tijdstip van de volgende bus, in hele minuten; het icoon volgt de soort vervoer (bus, tram, metro, veerboot). Attributen: `summary` (`26 → IJburg (+3 min)`), lijn, bestemming, vertraging, `live` |
-| **Vertrek van huis** | wanneer je van huis moet om lopend het eerste haalbare vertrek te halen (zie *Looptijd vanaf huis*); attributen `summary`, `departure`, `minutes_until_leave` |
-| **Lijnen** / **Lijn 34**, … | lijnen in de gegevens; eventueel een sensor per lijn (sinds 1.2.0 standaard uit) |
-| **Live vertrek** | aan zolang er echt een bus rijdt (`DRIVING` / `ARRIVED`) |
-| **Vertrekgebeurtenissen** | gebeurtenis-entiteit: `cancelled`, `delayed`, `live` (stap 9) |
+| **Lijnen** / **Lijn 34**, … | lijnen in de gegevens; eventueel een sensor per lijn (sinds 1.2.0 standaard uit). *Lijnen* en *Vertrektijden* hebben `usual_lines`: de lijnen die hier normaal rijden, ook als er nu niets vertrekt; *Vertrektijden* heeft ze ook per soort vervoer (`usual_lines_by_type`) |
+| **Rijdend voertuig** | *GPS* (`on`) als de bus van *Volgende vertrek* echt rijdt (`DRIVING` / `ARRIVED`), anders *Onbekend* (`off`). Entiteit-id: `binary_sensor.ovapi_<halte>_live_departure` |
+| **Vertrekgebeurtenissen** | gebeurtenis-entiteit: `cancelled`, `delayed`, `live`; `none` (geen) tot de eerste (stap 9) |
+| **Meldingen** | gebeurtenis-entiteit: meldingen van de vervoerder voor deze halte, zoals een vervallen halte of een vakantiedienstregeling; `new`, `ended`, `none`. In het attribuut `other_messages` staan de andere meldingen die nu gelden (stap 9) |
 | **Halte op kaart** | kaartmarker (stap 5) |
 | **Personen nabij** | wie er in de zone van de halte is |
 | **Vernieuwen** | knop |
@@ -169,32 +200,49 @@ Het **Kaart**-paneel in de zijbalk toont alleen personen, zones en trackers; geb
 
 | Entiteit | Standaard |
 |---|---|
-| **Vernieuwingsfrequentie** | *Nooit* · Dagelijks (06:00) · Ieder uur · Elke 30 min (06–09 uur) · Elke 30 min (16–19 uur) · Elke 5 min · Elke 5 min (06–09 en 16–19 uur) |
-| **Verversen als vertrektijden leeg zijn** | schakelaar, *uit* voor nieuwe haltes: aan = één keer verversen (06–22 uur) als het laatste vertrek weg is, ook als niemand in de buurt is; uit = de vernieuwingsfrequentie is de grens (tijdens een zonebezoek ververst een lege halte altijd één keer) |
-| **Vernieuwen als in zone** | schakelaar |
+| **Vernieuwingsfrequentie** | *Nooit* · Dagelijks (06:00) · Elk uur · Elke 30 min (06–09 uur) · Elke 30 min (16–19 uur) · Elke 30 min (06–09 en 16–19 uur) · Elk uur, in de spits elke 30 min · Elke 5 min · Elke 5 min (06–09 en 16–19 uur) |
+| **Vernieuwen als er geen vertrektijden zijn** | schakelaar, *uit* voor nieuwe haltes: aan = één keer verversen (06–22 uur) als het laatste vertrek weg is, ook als niemand in de buurt is; uit = de vernieuwingsfrequentie is de grens (tijdens een zonebezoek ververst een lege halte altijd één keer) |
+| **Vernieuwen in zone** | schakelaar |
 | **Alleen vernieuwen bij naderen** | schakelaar |
-| **Zone radius** | 500 m |
-| **Vernieuwingsfrequentie in zone** | 2 min (Bij binnenkomst (1x), 2, 5, 10, 15 min) |
+| **Zoneradius** | 500 m |
+| **Vernieuwingsfrequentie in zone** | 2 min (Bij binnenkomst (1 keer), 2, 5, 10, 15 min) |
 | **Vernieuwen in zone stoppen na** | 30 min (10, 30, 60, 120 min, Onbeperkt) |
-| **Looptijd vanaf huis** | minuten van de Home Assistant-locatie naar de halte bij 5 km/u (0 voor haltes verder dan 2,5 km); 0 = geen tijd voor *Vertrek van huis* |
+| **Looptijd vanaf huis** | minuten van de Home Assistant-locatie naar de halte bij 5 km/u (0 voor haltes verder dan 2,5 km); 0 = geen halte waar je heen loopt. Gebruikt in de antwoorden van Assist |
 
 De entiteit **Vernieuwingsfrequentie** toont `requests_per_day` en een uitleg; schema's van 100 verzoeken per
 dag of meer krijgen een waarschuwing (OVapi is een gratis dienst).
 
-**Diagnose:** gepauzeerd, afstand tot persoon, opgehaalde vertrektijden, bijgewerkt. Standaard
-uitgeschakeld: opeenvolgende fouten, afstand tot huis, OVapi timing-pointcode, NDOV haltecode (quay).
+**Diagnose:** gepauzeerd, afstand tot persoon, vertrekken opgehaald (alleen van OVapi), vertrekken resterend (wat er vandaag nog komt: OVapi plus de rest van de dienstregeling; attributen `ovapi`, `timetable` en `total_today`), vertrekken bijgewerkt. Standaard
+uitgeschakeld: opeenvolgende fouten, afstand tot huis, Haltecode OVapi (timingpointcode), Haltecode NDOV (quay).
 
 Elk vertrek in het attribuut `departures` heeft onder meer `time`, `planned`, `minutes_until`,
 `delay_min`, `line`, `destination`, `status` en `live`, en sinds 1.1.2 ook `transport_type` (`bus`, `tram`,
 `metro`, `boat`), `wheelchair_accessible` (`true`, `false`, of `null` als de vervoerder het niet doorgeeft)
 en `journey_id` (het rit-id van OVapi, gelijk bij elke halte waar de rit stopt).
 
-Het apparaat **OVapi** heeft de knop **Alle haltes vernieuwen**. Met *Alleen live vertrekken tellen
-als volgende vertrek* (*Configureren → Instellingen*) negeer je bussen die alleen in de dienstregeling staan.
+**Rijdt er niets meer?** Dan staan in dezelfde lijst de eerste vertrektijden van de volgende dienst, uit de dienstregeling
+van de vervoerder, met `status: TIMETABLE` en `live: false`. De sensoren tonen dan bijvoorbeeld
+`05:53 (Lijn 350, dienstregeling)`. Het veld `date` geeft de dag.
 
-**Werkdag-sensor** (*Configureren → Instellingen*, optioneel): met een binaire sensor van de
+- Ze staan nooit naast tijden van OVapi en verdwijnen zodra OVapi weer iets heeft.
+- Je ziet hoogstens 10 ritten, plus de eerste rit van elke andere lijn, van de eerste dag waarop er weer iets rijdt (tot
+  7 dagen vooruit).
+- Een geplande tijd blijft staan tot de bus vertrekt, ook als OVapi die bus niet heeft of als de gegevens oud zijn. Zo'n bus
+  kan vervallen zijn: vernieuw als je zekerheid wilt. Ritten die OVapi als vervallen meldde, staan er niet bij.
+- Een **sensor per lijn** springt naar de volgende dag zodra zijn eigen lijn klaar is, ook als andere lijnen nog rijden.
+- *Volgende vertrek* gebruikt ze ook. Wil je in een automatisering alleen actuele tijden, controleer
+  dan `status`.
+
+Het apparaat **OVapi** heeft de knop **Alle haltes vernieuwen**. Met *Live vertrektijden gaan
+voor* (*Configureren → Instellingen*) telt een tijd zonder rijdende bus niet zolang er een live vertrektijd is. Is die er
+niet, dan gelden de geplande tijden.
+
+**Reisdag-sensor** (*Configureren → Instellingen*, optioneel): een binaire sensor die aan staat als je reist, of een agenda. Op
+andere dagen slaan we de spits over. In een agenda telt elke afspraak van vandaag, ook een voor de hele dag; gebruik dus een
+agenda met alleen je reisdagen. Waar de afspraak over gaat, wordt niet gebruikt. Met een sensor van de
 [Workday](https://www.home-assistant.io/integrations/workday/)-integratie slaan de spitsschema's (elke 30 min
-06–09 of 16–19, elke 5 min in de spits) weekenden en feestdagen over. Andere schema's draaien elke dag.
+06–09 en/of 16–19, elke 5 min in de spits) weekenden en feestdagen over; *Elk uur, in de spits elke 30 min*
+ververst dan alleen elk uur. Andere schema's draaien elke dag.
 
 ## 7. Verversen
 
@@ -215,38 +263,46 @@ Met een `response_variable` antwoordt de actie per halte met `stop`, `stop_key`,
 - **Zonebezoek:** één verversing bij binnenkomst, daarna de gekozen frequentie tot de stoptijd.
   Personen in de zone delen één bezoek, maar **een andere persoon die aankomt** ververst ook en laat het
   bezoekvenster opnieuw beginnen. Dezelfde persoon die binnen de wachttijd terugkomt niet.
-- **Alleen bij naderen:** alleen personen binnen de *naderzone* tellen: de zone-radius, maar minstens 300 m
+- **Alleen bij naderen:** alleen personen binnen de *naderzone* tellen: de zoneradius, maar minstens 300 m
   (een onzichtbare cirkel; er wordt geen Home Assistant-zone gemaakt). De afstand moet minstens 25 m kleiner
   worden én meer dan de GPS-nauwkeurigheid van beide posities. Posities onnauwkeuriger dan 100 m en
   zoneposities tellen nooit mee. Iemand die kilometers verderop richting de halte reist, ververst niets.
 - **Vlak voor vertrek** (`TDEP`): één keer per bezoek (elke persoon die aankomt krijgt er een) ververst de halte
   op *volgend vertrek − looptijd − 2 minuten*. De looptijd is de afstand van de dichtstbijzijnde persoon in de
   zone bij 5 km/u en beweegt mee. Een bus die je niet meer haalt, wordt overgeslagen. Werkt ook bij alleen
-  zone-aanwezigheid. Niet bij *Bij binnenkomst (1x)* en niet na het bezoekvenster. *Bijgewerkt* toont
+  zone-aanwezigheid. Niet bij *Bij binnenkomst (1 keer)* en niet na het bezoekvenster. *Vertrekken bijgewerkt* toont
   `departure_refresh_at`.
 - **Zonerand:** wie binnen is, gaat pas weg voorbij de radius plus 50 m (of plus de GPS-nauwkeurigheid), zodat
   een telefoon op de rand niet steeds in en uit gaat. Een positie die onnauwkeuriger is dan de radius (en
   100 m) start geen bezoek, en een GPS-sprong ook niet (meer dan 1 km, sneller dan 250 km/u, tot een volgende
   positie hem bevestigt).
 - Onder *Configureren → Instellingen* kies je welke personen of apparaten meetellen; leeg betekent alle
-  personen (`person`-entiteiten, geen device trackers). Wil je dat niemand een halte ververst, zet dan de
-  schakelaar *Vernieuwen als in zone* van die halte uit.
+  personen (`person`-entiteiten, geen device trackers). Een halte kan een eigen keuze hebben (*Halte bewerken*).
+  Wil je dat niemand een halte ververst, haal dan het vinkje bij *Zone-nadering* weg of zet de schakelaar
+  *Vernieuwen in zone* van die halte uit.
+- **Activiteit:** geeft de companion-app die door, dan telt iemand die in een voertuig zit of fietst (naar keuze)
+  niet als in de buurt van een halte. Zodra de telefoon iets anders meldt, komt die persoon aan.
+  Dit gebruikt de sensor *Detected activity* (Android) of *Activity* (iOS) van de telefoon achter de persoon. Die
+  sensor staat in de app uit tot je hem aanzet. Is hij er niet of onbekend, dan telt iemand gewoon mee. Android werkt deze sensor elke 15 minuten bij, tenzij je de app
+  sneller laat bijwerken (*Companion-app → Sensoren beheren → Updatefrequentie sensoren*); een aankomst kan dus laat
+  opgemerkt worden.
 
-**Waarom ververste een halte?** De diagnosesensor **Bijgewerkt** heeft twee attributen: `trigger` (waarom de
+**Waarom ververste een halte?** De diagnosesensor **Vertrekken bijgewerkt** heeft twee attributen: `trigger` (waarom de
 laatste gegevens zijn opgehaald; staat in de geschiedenis, dus per verversing terug te zien) en
 `recent_triggers`, de laatste 10 pogingen, nieuwste eerst, bijvoorbeeld `14:05:12 ZENT ok` of
-`14:00:00 SCHD gap`. De diagnostiek-download bevat de laatste 20 en debug-logging schrijft ze allemaal.
+`14:00:00 SCHD gap`. De diagnostiek-download bevat de laatste 20 (zonder de tijden) en debug-logging schrijft ze allemaal.
 
 | Code | Aanleiding |
 |---|---|
-| `STRT` | Home Assistant gestart: haltes met een schema of *Verversen als vertrektijden leeg zijn*, met iemand in de buurt, of net toegevoegd |
+| `STRT` | Home Assistant gestart: haltes met een schema of *Vernieuwen als er geen vertrektijden zijn*, met iemand in de buurt, of net toegevoegd |
 | `SCHD` | vernieuwingsfrequentie (schema) |
-| `ZENT` | de eerste gevolgde persoon kwam binnen de zone-radius (begin van een bezoek) |
+| `RTRY` | een gepauzeerde halte probeert het opnieuw (06:00, 12:00 of 18:00 uur) |
+| `ZENT` | de eerste gevolgde persoon kwam binnen de zoneradius (begin van een bezoek) |
 | `ZNEW` | nog een gevolgde persoon kwam aan tijdens een bezoek; het bezoekvenster begint opnieuw |
 | `ZINT` | verversing volgens de frequentie in zone (*Alleen vernieuwen bij naderen* uit) |
 | `ZAPR` | verversing in zone omdat iemand dichterbij kwam (*Alleen vernieuwen bij naderen* aan) |
 | `TDEP` | één keer per bezoek, vlak voordat je naar het eerstvolgende haalbare vertrek moet lopen |
-| `EMPT` | het laatste vertrek is weg (overdag): met de schakelaar *Verversen als vertrektijden leeg zijn* aan, of tijdens een zonebezoek |
+| `EMPT` | het laatste vertrek is weg (overdag): met de schakelaar *Vernieuwen als er geen vertrektijden zijn* aan, of tijdens een zonebezoek |
 | `BTN` / `BALL` | knop *Vernieuwen* van de halte / *Alle haltes vernieuwen* |
 | `ACT` | actie `ovapi_bus_departures.refresh` |
 | `ASST` | Assist kreeg de vraag wanneer de bus gaat en de gegevens waren ouder dan 2 minuten |
@@ -276,7 +332,7 @@ target:
   device_id: 0123456789abcdef
 data:
   zone: zone.home       # optioneel
-  line: "74, 34"        # optioneel
+  line: "10, 34"        # optioneel
   limit: 5              # 1-100, standaard 10
   live_only: false      # optioneel
 response_variable: bus
@@ -296,6 +352,7 @@ vervallen ritten van die halte met `planned`, `line`, `destination`, `reason` en
 | `cancelled` | de rit is nu uitgevallen |
 | `delayed` | de vertraging is met minstens het ingestelde aantal minuten gegroeid (standaard 5) |
 | `live` | de rit heeft nu een rijdende bus |
+| `none` | eenmalig bij een nieuwe halte: er is nog niets gebeurd |
 
 Attributen: `line`, `destination`, `planned`, `time`, `delay_min`, `minutes_until`, `status`, `journey_id`,
 `transport_type`, `reason` en `advice` (de tekst van de vervoerder, als die er een stuurt), `tpc` en `stop`.
@@ -316,6 +373,12 @@ actions:
         {{ trigger.to_state.attributes.reason }}
 ```
 
+`event.ovapi_<halte>_notifications` gaat af bij meldingen van de vervoerder: `new` (nieuwe melding), `ended` (melding
+verlopen) en `none` (geen) als er geen melding meer is. Attributen: `message`, `from`, `until` en `count` (hoeveel meldingen er nu gelden). Zijn het er meer, dan staan de teksten
+van de andere in `other_messages`. Ze komen uit het meldingenbestand van OVapi voor heel Nederland. De integratie leest dat eens per uur en hoogstens
+elk kwartier als je haltes vernieuwen. De status blijft staan tot de volgende melding, ook na een herstart. Meldingen over een hele lijn, zonder haltes, vallen af. Schakel je de entiteit bij alle
+haltes uit, dan wordt het bestand niet meer gelezen.
+
 ## 10. Vertrekbordkaart
 
 De integratie brengt een eigen dashboardkaart mee; die wordt vanzelf geladen. *Dashboard bewerken → + Kaart
@@ -334,7 +397,7 @@ show_refresh: true          # knop Vernieuwen (roept ovapi_bus_departures.refres
 Per vertrek: lijn (met een icoon voor bus, tram, metro of veerboot), bestemming, minuten tot vertrek (telt af in
 de browser, zonder OVapi te vragen), verwachte tijd en vertraging, en een knipperende stip voor een live voertuig
 of een klokje voor een rit die alleen in de dienstregeling staat. Reizigersberichten staan boven de lijst.
-Verouderde gegevens tonen *vernieuw om vertrekken te zien*. De teksten volgen de taal van je Home
+Verouderde gegevens tonen *vernieuw om vertrektijden te zien*. De teksten volgen de taal van je Home
 Assistant-profiel (Nederlands of Engels).
 
 ## 11. Assist
@@ -345,7 +408,7 @@ wanneer je van huis moet als de halte een looptijd heeft.
 
 - **Welke haltes:** de halte die je noemt (in je eigen zinnen), de haltes in de ruimte die je noemt of in de
   ruimte van de spraaksatelliet, anders de haltes dicht bij huis; hoogstens drie. Stel de ruimte van een halte
-  in bij toevoegen of bewerken.
+  in op de apparaatpagina.
 - **Verse gegevens:** gegevens ouder dan 2 minuten worden eerst ververst (trigger `ASST`).
 - **Agenten:** agenten met een taalmodel gebruiken de intent `OvapiNextDeparture` als hulpmiddel (stel de
   sensoren van de haltes beschikbaar voor Assist). De eigen agent van Home Assistant begrijpt Nederlandse en
@@ -405,9 +468,10 @@ of een zonebezoek: een halte wordt alleen bijgewerkt als hij ververst.
 
 ## 13. Foutbeveiliging en meldingen
 
-- **Per halte:** na een fout wacht de halte steeds langer (tot 15 minuten). Na 5 fouten achter elkaar
-  **pauzeert** de halte (*Vernieuwen* hervat hem).
-- **Hele API:** na 10 fouten achter elkaar pauzeren alle automatische aanroepen tijdelijk, elke keer wat langer.
+- **Per halte:** na een fout wacht de halte steeds langer (tot 15 minuten). Na 2 fouten achter elkaar
+  **pauzeert** de halte. Om 06:00, 12:00 of 18:00 uur, wat het eerst komt, probeert hij het vanzelf opnieuw (attribuut
+  `retry_at` van *Gepauzeerd*); met *Vernieuwen* kan het meteen. Lukt het, dan gaat de halte weer verder.
+- **Hele API:** na 5 fouten achter elkaar pauzeren alle automatische aanroepen tijdelijk, elke keer wat langer.
 - **Begrenzing (HTTP 429):** helemaal geen aanroepen meer, **ook geen handmatige**, tot de `Retry-After` van
   OVapi voorbij is (seconden of een datum; 5 minuten als hij ontbreekt, hoogstens 30 minuten). Herladen heft
   dat niet op.
@@ -429,13 +493,13 @@ Meldingen onder **Reparaties**:
 | **OVapi is tijdelijk gepauzeerd** | te veel fouten of HTTP 429 |
 | **OVapi-certificaat niet geaccepteerd** | het certificaat van OVapi kwam niet door de controle (zie stap 16) |
 | **Geen vertrektijden bij halte …** | 7 dagen lang geen enkel vertrek (de code bestaat misschien niet meer) |
-| **Haltebestand van NDOV Loket is verouderd** | download het opnieuw via *Haltes zoeken* |
+| **Haltebestand van NDOV Loket is verouderd** | download het opnieuw via *Halte toevoegen → Meer opties* |
 
 ## 14. Geschiedenis (recorder)
 
 De integratie schrijft de vertreklijsten nooit naar de recorder: alle attributen van haar entiteiten blijven
 buiten de geschiedenisdatabase. De **status** van een aantal entiteiten komt daar wel in, zoals bij elke
-entiteit: *Vertrektijden*, *Volgende vertrek*, *Halte op kaart*, de lijnsensoren, *Live vertrek* en
+entiteit: *Vertrektijden*, *Volgende vertrek*, *Halte op kaart*, de lijnsensoren, *Rijdend voertuig* en
 *Vertrekgebeurtenissen*. Home Assistant bewaart die standaard 10 dagen.
 
 Volgens OVapi mogen de gegevens niet langer dan 30 minuten bewaard worden (zie de
@@ -459,15 +523,15 @@ niet de geschiedenis.
 
 | Probleem | Oplossing |
 |---|---|
-| Er wordt niets ververst | De vernieuwingsfrequentie staat standaard op *Nooit*: zo'n halte wacht ook na een herstart. Gebruik de knop, een schema, een profiel, of *Vernieuwen als in zone* met een gekozen persoon. |
-| Status *Refresh data* | De gegevens zijn verouderd of er rijdt vandaag geen bus meer. Druk op *Vernieuwen*. |
+| Er wordt niets ververst | De vernieuwingsfrequentie staat standaard op *Nooit*: zo'n halte wacht ook na een herstart. Gebruik de knop, een schema, of *Vernieuwen in zone* met een gekozen persoon. |
+| Status *Refresh data* | De gegevens zijn verouderd en er is (nog) geen dienstregeling voor deze halte. Druk op *Vernieuwen*. |
 | Vernieuwen-knop doet niets | Misschien begrenst OVapi even (zie *Reparaties*); dat stopt vanzelf, na hoogstens 30 minuten. |
 | Zoeken vindt haltes, maar geen enkele met live gegevens | OVapi begrenst misschien of is onbereikbaar. Probeer het later opnieuw. |
-| Marker niet op het kaartpaneel | Dat paneel toont alleen personen, zones en trackers. Gebruik een kaartkaart. |
-| Treinstation zonder vertrektijden | OVapi heeft geen realtime gegevens voor treinen. Gebruik de [NS-integratie](https://www.home-assistant.io/integrations/nederlandse_spoorwegen/). |
-| Halte gepauzeerd | Zie *Reparaties*; druk op *Vernieuwen* als de oorzaak weg is. |
+| Een halte staat niet op de kaart | Kijk op het apparaat van de halte of de entiteit met de naam van de halte is ingeschakeld. |
+| Treinstation zonder vertrektijden | Treinen worden nog niet ondersteund: OVapi heeft er geen realtime gegevens van. |
+| Halte gepauzeerd | Zie *Reparaties*. De halte probeert het om 06:00, 12:00 en 18:00 uur opnieuw; met *Vernieuwen* kan het meteen. |
 
-Download bij problemen de **diagnostiek** (locaties zijn afgeschermd) en open een
+Download bij problemen de **diagnostiek** van de integratie (zonder namen, codes en lijnen van je haltes) en open een
 [issue](https://github.com/GruttePier013/OVapi-stops-and-timetables/issues).
 
 **Debug-logging:**
@@ -483,17 +547,29 @@ logger:
 - **Geen telemetrie.** De integratie praat alleen met drie diensten:
   - **OVapi** (`v0.ovapi.nl`) voor de vertrektijden. OVapi krijgt de TPC-codes van de haltes die je volgt, en
     tijdens het zoeken de codes van de haltes rond de pin. Je eigen locatie en die van gevolgde personen
-    worden nooit verstuurd; zones en afstanden worden in Home Assistant zelf berekend.
-  - **NDOV Loket** (`data.ndovloket.nl`) om het haltebestand te downloaden, de eerste keer en als het oud is.
+    worden nooit verstuurd; zones en afstanden worden in Home Assistant zelf berekend. De meldingen komen van
+    `gtfs.ovapi.nl` (http, https is er niet): een bestand voor heel Nederland, dus je haltes worden niet verstuurd.
+  - **NDOV Loket** (`data.ndovloket.nl`) om het haltebestand te downloaden, de eerste keer en als het oud is,
+    en om te kijken of er een nieuwe dienstregeling is van de vervoerders bij jouw haltes: eens per maand, op de dag dat een
+    aangekondigde ingaat, en als OVapi geplande tijden geeft die er niet in staan (hoogstens eens per dag). NDOV Loket kan dus
+    zien om welke vervoerders je vraagt.
     Daarbij wordt niets over jou verstuurd.
-  - **PDOK Locatieserver** (`api.pdok.nl`) om de plaats of het adres dat je typt om te zetten in
-    coördinaten, alleen tijdens het zoeken.
+  - **PDOK Locatieserver** (`api.pdok.nl`, de adresdienst van de overheid), alleen als je een halte toevoegt: om
+    het adres dat je typt om te zetten in coördinaten, en de positie van je Home Assistant-thuis in de straat
+    waarmee het zoekveld begint (zonder huisnummer). Met de kaart open ook de plek waar je de pin zet.
 - **Gecontroleerde verbinding met OVapi.** De certificaatketen, handtekening en geldigheid worden gewoon
   gecontroleerd. Alleen de naamcontrole is verruimd tot de eigen domeinen van de beheerder (`ovapi.nl`,
   `1313.nl`), omdat `v0.ovapi.nl` het `1313.nl`-certificaat van de beheerder laat zien. Er is geen
   terugval zonder controle; waarom staat in de [changelog van 1.1.1](../CHANGELOG.md).
-- **Personen en coördinaten** blijven in Home Assistant. De diagnostiek schermt alle coördinaten en locaties af.
-- **Logs of diagnostiek delen?** Kijk ze eerst na.
+- **Personen en coördinaten** blijven in Home Assistant. In het logboek en de diagnostiek staan geen
+  namen, codes en lijnen van je haltes, geen coördinaten, niet het adres dat je typt en niet wanneer iemand aankwam.
+  Een halte heet er *stop 1*, *stop 2* enzovoort.
+- **Logs of diagnostiek delen?** Kijk ze eerst na. De vertrektijden van je haltes staan wel in de diagnostiek, en Home
+  Assistant zelf kan namen van entiteiten in het logboek zetten. Gebruik de download van de integratie en niet die van
+  één apparaat: daar zet Home Assistant de naam van de halte in de bestandsnaam.
+- **Bestanden van internet.** Haltes en dienstregelingen komen alleen van `data.ndovloket.nl`, via een gecontroleerde
+  verbinding. De meldingen van `gtfs.ovapi.nl` hebben geen https: ze worden alleen als gewone tekst getoond, nooit als
+  HTML of als link met een verborgen adres. Te grote of beschadigde bestanden worden geweigerd.
 - **Beveiligingsprobleem gevonden?** Meld het privé, zie [SECURITY.md](../SECURITY.md).
 
 ## 17. Disclaimer en gebruik van de OVapi-gegevens
@@ -507,7 +583,11 @@ vertrektijden toont. Hun namen staan hier alleen om te zeggen waar de gegevens v
 - **Vertrektijden:** [OVapi](https://v0.ovapi.nl), een gratis communitydienst (openOV) die de realtime
   gegevens (KV78Turbo) van de Nederlandse vervoerders doorgeeft.
 - **Haltes:** het landelijke haltebestand (CHB) van [NDOV Loket](https://data.ndovloket.nl/haltes/).
+- **Normale lijnen:** de dienstregelingen (NeTEx) van de vervoerders bij
+  [NDOV Loket](https://data.ndovloket.nl/netex/).
+- **Meldingen:** het meldingenbestand (GTFS Realtime) en de haltelijst van [OVapi](http://gtfs.ovapi.nl/nl/).
 - **Adreszoeken en spelling:** de [PDOK Locatieserver](https://www.pdok.nl).
+- **Provinciegrenzen** (`provinces.json`, vereenvoudigd): CBS en Kadaster, CC BY 4.0, via [cartomap/nl](https://github.com/cartomap/nl).
 
 **De regels van OVapi.** De [documentatie van OVapi](https://github.com/skywave/KV78Turbo-OVAPI/wiki)
 vraagt elke gebruiker om:

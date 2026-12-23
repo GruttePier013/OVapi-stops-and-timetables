@@ -35,8 +35,8 @@ async def test_triggers_are_recorded_with_reason_codes(hass, aioclient_mock, mon
     recent = st.attributes["recent_triggers"]
     assert recent[0].endswith("ZINT ok") and any(r.endswith("BTN gap") for r in recent)
     diag = await async_get_config_entry_diagnostics(hass, e)
-    assert diag["stops"][CODE]["refresh"]["last_trigger"] == "ZINT"
-    assert [t["trigger"] for t in diag["stops"][CODE]["refresh"]["triggers"]][-1] == "STRT"
+    assert diag["stops"]["stop 1"]["refresh"]["last_trigger"] == "ZINT"
+    assert [t["trigger"] for t in diag["stops"]["stop 1"]["refresh"]["triggers"]][-1] == "STRT"
 
 
 async def test_skipped_automatic_refresh_is_recorded(hass, aioclient_mock, monkeypatch):
@@ -410,7 +410,7 @@ async def test_refresh_when_empty_is_off_by_default_and_respects_the_schedule(
     await _empty_board(hass, freezer, c)
     assert aioclient_mock.call_count == n  # 'Daily' stays once a day
     diag = await async_get_config_entry_diagnostics(hass, e)
-    assert diag["stops"][CODE]["settings"]["refresh_when_empty"] is False
+    assert diag["stops"]["stop 1"]["settings"]["refresh_when_empty"] is False
 
 
 async def test_refresh_when_empty_switch_on_refreshes_once_outside_a_visit(
@@ -433,20 +433,6 @@ async def test_refresh_when_empty_switch_on_refreshes_once_outside_a_visit(
     assert aioclient_mock.call_count == n + 1
 
 
-async def test_refresh_when_empty_default_and_apply_to_existing(hass, aioclient_mock):
-    from homeassistant.data_entry_flow import FlowResultType  # noqa: PLC0415
-
-    from .test_integration import settings_input  # noqa: PLC0415
-
-    e, c = await _fresh_setup(hass, aioclient_mock, default_refresh_when_empty=True)
-    sw = eid(hass, "switch", "refresh_when_empty")
-    assert hass.states.get(sw).state == "on" and c.refresh_when_empty  # the general default for new stops
-    r = await hass.config_entries.options.async_init(e.entry_id)
-    r = await hass.config_entries.options.async_configure(r["flow_id"], {"next_step_id": "settings"})
-    r = await hass.config_entries.options.async_configure(
-        r["flow_id"], settings_input(defaults={"default_refresh_when_empty": False, "apply_existing": True})
-    )
-    assert r["type"] is FlowResultType.CREATE_ENTRY
-    await hass.async_block_till_done()
-    assert e.options["default_refresh_when_empty"] is False
-    assert hass.states.get(eid(hass, "switch", "refresh_when_empty")).state == "off" and not c.refresh_when_empty
+async def test_refresh_when_empty_default(hass, aioclient_mock):
+    _e, c = await _fresh_setup(hass, aioclient_mock, default_refresh_when_empty=True)
+    assert hass.states.get(eid(hass, "switch", "refresh_when_empty")).state == "on" and c.refresh_when_empty

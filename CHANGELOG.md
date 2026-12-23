@@ -1,5 +1,142 @@
 # Changelog
 
+## [1.3.0]
+
+# 🚌 Meet the refreshed OV Timetables / OV-vertrektijden
+
+Getting public transport data into Home Assistant just got a whole lot easier! Version 1.3.0 brings a redesigned setup experience, smarter departure information, operator notifications and plenty of improvements under the hood.
+
+### 🚀 What's new?
+
+🎨 **Adding stops is easier than ever** – a redesigned setup flow with a single search field and fewer steps.
+
+🗓️ **No live data? No problem!** – scheduled departures now fill the gap, including the first buses of the next service day.
+
+💬 **Stay in the know** – receive operator messages about closed stops, holiday timetables and other service updates.
+
+🗺️ **A clearer overview** – stops are now neatly organised by province. Existing stops are moved automatically, with all their entities intact.
+
+🚴 **Smarter nearby detection** – driving or cycling past a stop no longer counts as being nearby, provided your phone reports its activity.
+
+---
+
+> [!WARNING]
+> **Before updating: check the breaking changes below!**
+>
+> Several sensors and settings have changed. Your existing automations may need updating. In particular:
+> - `Leave home` has been removed.
+> - `Live departure` has been renamed to `Driving vehicle`.
+> - `Next departure` can now contain a scheduled departure instead of `unknown`.
+>
+> Make sure to review the changes before upgrading.
+
+### ⚠️ Check before updating
+
+Some changes may affect your existing dashboards and automations:
+
+- **Removed – `Leave home`:** Use `Next departure` minus your walking time in an automation instead.
+- **Changed – `Next departure`, `Departures` and line sensors:** These now show scheduled times (`status: TIMETABLE`, `live: false`) when no live departures are available, instead of `unknown`. Check the `live` attribute if you specifically need a real-time departure.
+- **Renamed – `Live departure` → `Driving vehicle`:** Now reports `GPS` or `Unknown` and only checks the next departure. The entity ID remains unchanged.
+- **Renamed – `Only live departures count` → `Live departures first`:** When no live departure is available, a scheduled departure now counts.
+- **Changed – `Distance to person` and `Distance to home`:** Distances are now displayed in kilometres above 2 km. The new `distance_m` attribute always provides the distance in metres.
+- **Changed – `Departure events`:** Fires `none` once when a new stop is added, instead of starting as `unknown`.
+- **Renamed – `Fetched departures` → `Departures fetched` and `Updated` → `Departures updated`:** The entity IDs remain unchanged. `Departures fetched` is now `0` instead of `unknown` before the first refresh. It counts the departures of OVapi only.
+- **Renamed – `NDOV stop code (quay)` → `Stop code NDOV` and `OVapi timing point code` → `Stop code OVapi`:** The entity IDs remain unchanged.
+- **Changed – `No departures`:** A stop without any departures now shows `Closed until …` when the operator says so, and otherwise `unknown`.
+- **Changed – `Refresh data`:** Only appears when the data is outdated and no timetable is available for the stop.
+
+### ✨ Features
+
+**Smarter departure information**
+- Show the first departures of the next service day, up to 7 days ahead, when no more buses are running.
+- Keep scheduled departure times available until the bus is due to leave.
+- Exclude departures reported as cancelled by OVapi.
+- Add a new `Schedule` sensor containing the complete timetable for the day.
+- Add a new diagnostic sensor `Departures remaining` that counts the live and scheduled departures still to come today.
+- Add a `Notifications` event entity with operator messages, such as stop closures and holiday timetables.
+- Display operator notifications above departures in the departure board card.
+- Show the lines that normally serve a stop, even when nothing is currently running, through the `usual_lines` attribute.
+- Show new map markers with colours indicating the departure status:
+  - 🟢 Green – the next bus is driving.
+  - 🔵 Blue – scheduled departures are available.
+  - 🟠 Orange – no information is available.
+  - 🔴 Red – the stop is closed according to the operator.
+- Show `Closed until 1 Apr`, or `Closed` without an end date, for a stop the operator has closed.
+- Keep the marker colours unchanged while OVapi has problems.
+- Warn when adding a stop that does not appear to be in use.
+
+**Better stop management**
+- Group stops by province on the integration page. Existing stops are moved automatically, and their entities are preserved.
+- Deleting a province group also deletes its stops.
+- Group stops by town under **Configure**.
+- Choose per stop whose approach refreshes it, or let a stop follow nobody.
+
+**Smarter proximity detection**
+- Ignore people travelling in a vehicle or on a bicycle, using activity information from the Home Assistant Companion App.
+
+**More flexible updates**
+- Let a paused stop try again by itself at 06:00, 12:00 or 18:00, whichever comes first. Before, it waited until you pressed *Refresh*.
+- Pause sooner when something fails: a stop after 2 errors in a row (was 5), everything after 5 (was 10). Settings you saved before are kept.
+- Add two refresh frequency options:
+  - `Every 30 min (06–09 and 16–19)`
+  - `Hourly, every 30 min in rush hours`
+
+### 🎨 Redesigned setup experience
+
+Adding and configuring stops has been completely redesigned:
+
+- Shorter screens, with a back button, a progress indicator and a summary at the end.
+- One search field for addresses, stop names or TPC codes.
+- An optional map that moves along with your search.
+- Search within 500 metres of an address (previously 250 metres).
+- Search all transport types instead of buses only.
+- Get the option to expand your search when no stops are found.
+- Browse search results in clear cards showing available lines and transport types. Bus, metro, tram and ferry each have their own colour, and a legend explains which lines have live times. Lines that only come from the timetable are shown next to them when that timetable is known.
+- See under **Not shown** which stops nearby cannot be chosen, and why. A stop that could not be checked, because OVapi did not answer, is listed separately.
+- Answer **"What do you use this stop for?"** instead of selecting a profile. Existing stops keep their current settings.
+- Give **Move the marker** its own dedicated screen.
+- Edit a stop on one short screen: name, lines, use and persons. Set the area on the device page; TPC codes and a destination filter can no longer be added there, and existing ones keep working.
+- Fill in all lines when editing a stop: click one away to hide it. The field shows how many lines the stop has.
+- Show only what has changed after saving the settings.
+- Rename the workday sensor to **Travel day sensor**, with its own part under **Settings**. It can also be a calendar: any appointment today makes it a travel day. Your choice is kept.
+- Configure refresh frequencies per stop, rather than relying on general defaults.
+
+### 🧹 Under the hood
+
+- New logo and icon with a bus, a tram and a metro.
+- New name: **OV Timetables**, or **OV-vertrektijden** in Dutch. Custom names chosen by users are preserved.
+- Setup screens now follow the language selected in your Home Assistant user profile.
+- Proofread and improved Dutch and English translations throughout the integration.
+
+### 🔒 Privacy
+
+A few things worth knowing about the data sources:
+
+- Retrieve operator messages from `gtfs.ovapi.nl` once an hour, or at most every 15 minutes while stops are being refreshed. Your stops are never sent along with these requests.
+- Request updated timetables from NDOV Loket for the operators serving your stops once a month, or when live data indicates a new timetable is available.
+- Leave the names, codes and lines of your stops, the address you type and arrival times out of the log and the diagnostics download.
+- Send your home location and the map marker position to PDOK during searches to retrieve the corresponding address.
+
+### 🛡️ Security
+
+- Download stops and timetables only from NDOV Loket, over a verified connection. The fallback to an unencrypted connection has been removed.
+- Refuse files that are too large or malformed.
+- Show operator messages as plain text only. Their source, `gtfs.ovapi.nl`, does not support encrypted connections.
+
+### 📚 Documentation
+
+- Shorten the README, with a picture of every marker on the map and of every type of transport. All details moved to `docs/DOCUMENTATION.md`. Its links and pictures also work in the Home Assistant Marketplace.
+- Install from the **Home Assistant Marketplace**: OV Timetables is now in the catalog. The instructions no longer use HACS.
+- Updated the README and Dutch manual with the new sensors, notifications, setup experience and data sources.
+
+### ✅ Testing
+
+- Added test coverage for timetables, notifications, province grouping and the redesigned setup screens.
+
+---
+
+**Full Changelog:** [`v1.2.1...v1.3.0`](https://github.com/GruttePier013/OVapi-stops-and-timetables/compare/v1.2.1...v1.3.0)
+
 ## [1.2.1]
 ### Fixed
 - **1.2.0 did not load on Home Assistant 2026.11 and newer** (`AttributeError: 'RestoreStateData' object has no attribute 'last_states'`). It now works on both older and newer Home Assistant versions.

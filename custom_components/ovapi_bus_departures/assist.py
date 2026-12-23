@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable
+from datetime import date
 from typing import Any
 
 import voluptuous as vol
@@ -27,6 +28,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, TRIG_ASSIST
 from .coordinator import StopCoordinator
+from .parser import STATUS_TIMETABLE
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -55,14 +57,18 @@ TEXTS = {
         "departure": "{stop}: lijn {line} naar {destination} om {time}, over {minutes} min",
         "delay": ", {delay} min later dan gepland",
         "leave": ", vertrek van huis om {leave}",
-        "none": "{stop}: geen vertrekken bekend",
+        "timetable": "{stop}: er is geen live vertrektijd. Volgens de dienstregeling gaat lijn {line} naar {destination} {day} om {time}",
+        "days": ("vandaag", "morgen", "op {day}-{month}"),
+        "none": "{stop}: geen vertrektijden bekend",
         "no_stops": "Er zijn geen haltes ingesteld.",
-        "not_found": "Ik vind geen halte voor {query}.",
+        "not_found": "Ik kan geen halte vinden voor {query}.",
     },
     "en": {
         "departure": "{stop}: line {line} to {destination} at {time}, in {minutes} min",
         "delay": ", {delay} min late",
         "leave": ", leave home at {leave}",
+        "timetable": "{stop}: there is no live departure. According to the timetable line {line} to {destination} leaves {day} at {time}",
+        "days": ("today", "tomorrow", "on {day}/{month}"),
         "none": "{stop}: no departures known",
         "no_stops": "No stops are set up.",
         "not_found": "I can't find a stop for {query}.",
@@ -127,11 +133,18 @@ async def _async_refresh_if_old(stops: list[StopCoordinator]) -> None:
         _LOGGER.debug("Assist answers with the data it has: OVapi was slow")
 
 
-def _stop_text(c: StopCoordinator, t: dict[str, str]) -> str:
+def _stop_text(c: StopCoordinator, t: dict[str, Any]) -> str:
     view = [] if c.is_stale() else c.state_view()
     if not view:
         return t["none"].format(stop=c.stop["name"])
     d = view[0]
+    if d["status"] == STATUS_TIMETABLE:
+        when = date.fromisoformat(d["date"])
+        ahead = (when - dt_util.now().date()).days
+        day = t["days"][min(ahead, 2)].format(day=when.day, month=when.month)
+        return t["timetable"].format(
+            stop=c.stop["name"], line=d["line"], destination=d["destination"], time=d["time"], day=day
+        )
     text = t["departure"].format(
         stop=c.stop["name"], line=d["line"], destination=d["destination"], time=d["time"],
         minutes=max(0, d["minutes_until"]),

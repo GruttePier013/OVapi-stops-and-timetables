@@ -1,5 +1,5 @@
 {
-  "name": "OVapi bus departures",
+  "name": "OV Timetables",
   "country": "NL",
   "homeassistant": "2026.3.0",
   "zip_release": true,

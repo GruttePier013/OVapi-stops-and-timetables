@@ -12,8 +12,9 @@ from homeassistant.components.sensor import (
 from homeassistant.const import MATCH_ALL, EntityCategory, UnitOfLength
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar
-from homeassistant.helpers.device_registry import DeviceInfo
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
@@ -37,28 +38,37 @@ from .parser import (
     first_transport_type,
     minute_floor,
     next_departure_text,
+    sorted_lines,
     summarize,
     transport_icon,
 )
 
+MARKERS = "9b3274f4"  # changes with the pictures of the markers, so a browser never keeps old ones (checked by the tests)
+
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: DutchBusConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant, entry: DutchBusConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
-    entities: list[DutchBusEntity] = []
+    groups = entry.runtime_data.groups
+    registry = er.async_get(hass)
+    for c in entry.runtime_data.coordinators.values():  # 'Leave home' existed up to 1.2.x
+        if old := registry.async_get_entity_id("sensor", DOMAIN, f"{c.key}_leave_home"):
+            registry.async_remove(old)
     for c in entry.runtime_data.coordinators.values():
-        entities += [
+        entities: list[DutchBusEntity] = [
             NextDeparture(c),
             Departures(c),
+            Schedule(c),
             Lines(c),
             NearbyPersons(c),
-            LeaveHome(c),
             DistanceToPerson(c),
+            RemainingToday(c),
             FetchedCount(c),
             LastUpdate(c),
             TpcCodes(c),
             ErrorCount(c),
         ]
+        entry.async_on_unload(c.api.usual.async_follow(c.quay_codes, c.async_update_listeners))
         if c.location is not None:
             entities.append(StopOnMap(c))
         if entry.options.get(CONF_LINE_SENSORS, DEFAULT_LINE_SENSORS):
@@ -67,19 +77,20 @@ async def async_setup_entry(
             entities.append(StopDistance(c))
         if c.stop.get("stop_code"):
             entities.append(GtfsStopCode(c))
-    async_add_entities(entities)
+        async_add_entities(entities, config_subentry_id=groups.get(c.key))
 
 
-def _setup_line_sensors(c: StopCoordinator, async_add_entities: AddEntitiesCallback) -> None:
-    """One sensor per line serving the stop; new lines get a sensor automatically on a later refresh."""
+def _setup_line_sensors(c: StopCoordinator, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
+    """One sensor per line serving the stop, also when it does not run now; new lines get a sensor automatically."""
     known: set[str] = set()
 
     @callback
     def add_new() -> None:
-        new = [line for line in {*c.known_lines(), *c.lines} if line not in known]
+        new = [line for line in {*c.known_lines(), *c.lines, *c.timetable_lines()} if line not in known]
         if new:
             known.update(new)
-            async_add_entities([LineDeparture(c, line) for line in sorted(new)])
+            group = c.entry.runtime_data.groups.get(c.key)
+            async_add_entities([LineDeparture(c, line) for line in sorted(new)], config_subentry_id=group)
 
     add_new()
     c.entry.async_on_unload(c.async_add_listener(add_new))
@@ -125,8 +136,9 @@ class DutchBusEntity(CoordinatorEntity[StopCoordinator]):
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, coordinator.key)},
             name=coordinator.stop["name"],
-            manufacturer="OVapi and NDOV",
-            model="OVapi bus departures",
+            manufacturer="GruttePier013",
+            model="Public Transport timetables (OV-api)",
+            entry_type=DeviceEntryType.SERVICE,  # so Home Assistant says "Version", not "Firmware"
             sw_version=INTEGRATION_VERSION,
             configuration_url=url,
             **({"suggested_area": area.name} if area else {}),
@@ -212,49 +224,6 @@ class NextDeparture(MinuteTickerMixin, DutchBusEntity, SensorEntity):
         }
 
 
-class LeaveHome(MinuteTickerMixin, DutchBusEntity, SensorEntity):
-    """When to leave home for the first departure you can still catch on foot (walking time per stop)."""
-
-    _attr_device_class = SensorDeviceClass.TIMESTAMP
-    _attr_icon = "mdi:walk"
-
-    def __init__(self, coordinator: StopCoordinator) -> None:
-        super().__init__(coordinator, "leave_home")
-
-    def _catchable(self) -> tuple[dict[str, Any], float] | None:
-        walk = self.coordinator.walking_time_min
-        if not walk or self.coordinator.is_stale():
-            return None
-        now = dt_util.utcnow().timestamp()
-        for d in self.coordinator.state_view():
-            leave = d["exp"] - walk * 60
-            if leave >= now - 30:  # still catchable (a few seconds of grace, like the departure list)
-                return d, leave
-        return None
-
-    @property
-    def native_value(self) -> datetime | None:
-        found = self._catchable()
-        return dt_util.utc_from_timestamp(minute_floor(found[1])) if found else None
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        found = self._catchable()
-        if not found:
-            return {"walking_time_min": self.coordinator.walking_time_min}
-        d, leave = found
-        return {
-            "walking_time_min": self.coordinator.walking_time_min,
-            "summary": d["summary"],
-            "departure": d["time"],
-            "line": d["line"],
-            "destination": d["destination"],
-            "delay_min": d["delay_min"],
-            "live": d["live"],
-            "minutes_until_leave": max(0, round((leave - dt_util.utcnow().timestamp()) / 60)),
-        }
-
-
 class Lines(MinuteTickerMixin, DutchBusEntity, SensorEntity):
     """Lines currently in the data: '34, 73, 350'. Handy to see that a line is not running."""
 
@@ -277,7 +246,8 @@ class Lines(MinuteTickerMixin, DutchBusEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         lines = self.coordinator.known_lines()
-        return {"lines": lines, "count": len(lines)}  # list for code and automations
+        # lists for code and automations; usual_lines: from the timetable, also when nothing departs now
+        return {"lines": lines, "count": len(lines), "usual_lines": self.coordinator.usual_lines()}
 
 
 class NearbyPersons(ProximityMixin, DutchBusEntity, SensorEntity):
@@ -315,22 +285,66 @@ class NearbyPersons(ProximityMixin, DutchBusEntity, SensorEntity):
         }
 
 
-class DistanceToPerson(ProximityMixin, DutchBusEntity, SensorEntity):
+KM_ABOVE_M, WHOLE_KM_FROM_M = 2000, 10_000
+
+
+class DistanceMixin(SensorEntity):
+    """Meters up to 2 km, kilometers above that, without decimals that say nothing: 350 m, 2.3 km, 33 km.
+
+    Home Assistant keeps the number of decimals in the entity registry, so that is changed when it is another one.
+    """
+
+    _attr_device_class = SensorDeviceClass.DISTANCE
+
+    @property
+    def meters(self) -> int | None:
+        raise NotImplementedError
+
+    def _in_km(self) -> bool:
+        return (self.meters or 0) > KM_ABOVE_M
+
+    @property
+    def native_unit_of_measurement(self) -> str:
+        return UnitOfLength.KILOMETERS if self._in_km() else UnitOfLength.METERS
+
+    @property
+    def suggested_display_precision(self) -> int:
+        return 1 if self._in_km() and (self.meters or 0) < WHOLE_KM_FROM_M else 0
+
+    @property
+    def native_value(self) -> float | int | None:
+        if (meters := self.meters) is None or not self._in_km():
+            return meters
+        return round(meters / 1000, 1) if meters < WHOLE_KM_FROM_M else round(meters / 1000)
+
+    @callback
+    def _update_decimals(self) -> None:
+        if self.registry_entry is None or self.unit_of_measurement != self.native_unit_of_measurement:
+            return  # another unit chosen by the user or the unit system: Home Assistant works out the decimals
+        options = dict(self.registry_entry.options.get("sensor", {}))
+        if options.get("suggested_display_precision") != self.suggested_display_precision:
+            options["suggested_display_precision"] = self.suggested_display_precision
+            er.async_get(self.hass).async_update_entity_options(self.entity_id, "sensor", options)
+
+
+class DistanceToPerson(DistanceMixin, ProximityMixin, DutchBusEntity):
     """Distance from the stop to the nearest followed person (rounded), also when nobody is inside the zone."""
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _attr_device_class = SensorDeviceClass.DISTANCE
-    _attr_native_unit_of_measurement = UnitOfLength.METERS
 
     def __init__(self, coordinator: StopCoordinator) -> None:
         super().__init__(coordinator, "distance_to_person")
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(self.coordinator.async_add_proximity_listener(self._update_decimals))
 
     @property
     def available(self) -> bool:
         return True
 
     @property
-    def native_value(self) -> int | None:
+    def meters(self) -> int | None:
         return self.coordinator.nearest_m
 
     @property
@@ -340,6 +354,7 @@ class DistanceToPerson(ProximityMixin, DutchBusEntity, SensorEntity):
         state = self.hass.states.get(entity_id) if entity_id else None
         return {
             "person": (state.name if state else entity_id),
+            "distance_m": c.nearest_m,  # always in meters, for automations
             "in_zone": bool(c.nearby),
             "approaching": c.approaching,
             "radius_m": c.proximity_radius,
@@ -364,10 +379,11 @@ class Departures(MinuteTickerMixin, DutchBusEntity, SensorEntity):
 
     @property
     def native_value(self) -> str | None:
-        if not self.coordinator.data:
+        reason = self.coordinator.quiet()
+        if reason in ("closed", "unknown") or self.coordinator.is_stale():
+            return self.coordinator.quiet_text()
+        if reason and not self.coordinator.data:
             return None
-        if self.coordinator.is_stale():
-            return self.coordinator.t("refresh_data")
         return summarize(self.coordinator.state_view(), self.coordinator.t)
 
     @property
@@ -383,13 +399,73 @@ class Departures(MinuteTickerMixin, DutchBusEntity, SensorEntity):
             "departures": c.view(),
             "cancelled": c.cancelled(),  # cancelled departures with the operator's reason (not in 'departures')
             "live_count": sum(1 for d in c.view() if d["live"]),
-            "messages": c.data["messages"] if c.data else [],
+            "messages": c.messages(),
             "sources": c.tpc_codes,
             "line_filter": c.lines,
+            "usual_lines": c.usual_lines(),  # from the timetable, also when nothing departs now
+            "usual_lines_by_type": c.usual_lines_by_type(),
             "partial": bool(c.data and c.data["partial"]),
             "missing_codes": c.data.get("missing", []) if c.data else [],
             "failed_attempts": c.consecutive_failures,
             "last_error": c.last_error,
+        }
+
+
+class Schedule(DutchBusEntity, SensorEntity):
+    """The timetable of a whole day: '05:53–00:41', attribute ``departures`` like that of ``Departures``.
+
+    Planned times only, also of what has left. Written once a day and when there is a new timetable, not every minute.
+    """
+
+    _written: tuple[Any, ...] | None = None
+
+    def __init__(self, coordinator: StopCoordinator) -> None:
+        super().__init__(coordinator, "schedule")
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(self.coordinator.async_add_tick_listener(self._write_when_changed))
+        self._written = self._key()
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        self._write_when_changed()
+
+    def _key(self) -> tuple[Any, ...]:
+        return *self.coordinator.schedule_key(), self.native_value
+
+    @callback
+    def _write_when_changed(self) -> None:
+        if (key := self._key()) != self._written:
+            self._written = key
+            self.async_write_ha_state()
+
+    @property
+    def available(self) -> bool:
+        return True  # the timetable does not come from OVapi
+
+    @property
+    def native_value(self) -> str | None:
+        items = (self.coordinator.day_schedule() or {"departures": []})["departures"]
+        if items:
+            return f"{items[0]['time']}–{items[-1]['time']}"
+        if closed := self.coordinator.closed_text():
+            return closed
+        # the lines of the filter do not run, others do; otherwise nobody told why there is nothing
+        runs = self.coordinator.day_schedule() is not None and not self.coordinator.nothing_runs()
+        return self.coordinator.t("no_buses") if runs else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        schedule = self.coordinator.day_schedule() or {"date": None, "departures": []}
+        items = schedule["departures"]
+        return {
+            "date": schedule["date"],
+            "count": len(items),
+            "first": items[0]["time"] if items else None,
+            "last": items[-1]["time"] if items else None,
+            "lines": sorted_lines({d["line"] for d in items}),
+            "departures": items,
         }
 
 
@@ -405,10 +481,12 @@ class LineDeparture(MinuteTickerMixin, DutchBusEntity, SensorEntity):
         self._attr_translation_placeholders = {"line": line}
 
     def _items(self, *, state: bool = False) -> list[dict[str, Any]]:
-        if self.coordinator.is_stale():
-            return []
-        view = self.coordinator.state_view() if state else self.coordinator.view_full()
-        return [d for d in view if d["line"] == self._line]
+        view = self.coordinator.line_view(self._line)
+        return self.coordinator.only_live(view) if state else view
+
+    def _signature(self) -> tuple[Any, ...]:
+        view = self.coordinator.line_view(self._line)
+        return (*super()._signature(), len(view), view[0]["exp"] if view else None)
 
     @property
     def icon(self) -> str:
@@ -431,6 +509,7 @@ class LineDeparture(MinuteTickerMixin, DutchBusEntity, SensorEntity):
             "line": self._line,
             "summary": d["summary"],
             "destination": d["destination"],
+            "date": d["date"],
             "planned": d["planned"],
             "minutes_until": d["minutes_until"],
             "delay_min": d["delay_min"],
@@ -439,6 +518,7 @@ class LineDeparture(MinuteTickerMixin, DutchBusEntity, SensorEntity):
             "upcoming": [
                 {
                     "time": x["time"],
+                    "date": x["date"],
                     "planned": x["planned"],
                     "minutes_until": x["minutes_until"],
                     "delay_min": x["delay_min"],
@@ -465,32 +545,32 @@ class StopOnMap(MinuteTickerMixin, DutchBusEntity, SensorEntity):
         return self.coordinator.location is not None
 
     @property
-    def native_value(self) -> str:
-        if self.coordinator.needs_refresh():
-            return self.coordinator.t("refresh_data")
+    def native_value(self) -> str | None:
+        if self.coordinator.quiet():
+            return self.coordinator.quiet_text()
         return next_departure_text(self.coordinator.state_view(), self.coordinator.t)
 
     @property
     def icon(self) -> str:
-        return "mdi:map-marker-off" if self.coordinator.needs_refresh() else "mdi:bus-stop"
+        return "mdi:map-marker-off" if self.coordinator.quiet() in ("refresh", "unknown") else "mdi:bus-stop"
 
     @property
     def entity_picture(self) -> str | None:
-        """Stop marker on the map (can be disabled in the options); with outdated data the struck-through icon is used."""
-        if self.coordinator.needs_refresh():
-            return f"{STATIC_URL}/stop_unknown.png"  # no, outdated or empty bus data: grey stop with question mark
-        if self.coordinator.entry.options.get(CONF_MAP_LOGO, True):
-            return f"{STATIC_URL}/stop_marker.png"
+        """The marker on the map, a colour per status. What needs attention is shown whatever the option says."""
+        status = self.coordinator.stop_status()
+        if status in ("closed", "no_info") or self.coordinator.entry.options.get(CONF_MAP_LOGO, True):
+            return f"{STATIC_URL}/stop_{status}.png?v={MARKERS}"
         return None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         loc = self.coordinator.marker_location
-        return {"latitude": loc[0], "longitude": loc[1]} if loc else {}
+        position = {"latitude": loc[0], "longitude": loc[1]} if loc else {}
+        return {"status": self.coordinator.stop_status(), **position}
 
 
 class FetchedCount(MinuteTickerMixin, DutchBusEntity, SensorEntity):
-    """Number of departure times still in the future; counts down every minute and at 0 the stop has no data left."""
+    """Number of departures of OVapi that still come; 0 without data. The timetable is in RemainingToday."""
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_state_class = SensorStateClass.MEASUREMENT
@@ -499,8 +579,8 @@ class FetchedCount(MinuteTickerMixin, DutchBusEntity, SensorEntity):
         super().__init__(coordinator, "fetched_departures")
 
     @property
-    def native_value(self) -> int | None:
-        return len(self.coordinator.view_full()) if self.coordinator.data else None
+    def native_value(self) -> int:
+        return len(self.coordinator.ovapi_view())
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -515,6 +595,29 @@ class FetchedCount(MinuteTickerMixin, DutchBusEntity, SensorEntity):
             "sources_ok": d["sources_ok"],
             "sources_total": len(self.coordinator.tpc_codes),
         }
+
+
+class RemainingToday(MinuteTickerMixin, DutchBusEntity, SensorEntity):
+    """Number of departures that still come today, live or planned; counts down to 0."""
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator: StopCoordinator) -> None:
+        super().__init__(coordinator, "departures_remaining_today")
+
+    @property
+    def available(self) -> bool:
+        return True  # the timetable is there without OVapi
+
+    @property
+    def native_value(self) -> int | None:
+        found = self.coordinator.remaining_today()
+        return found["ovapi"] + found["timetable"] if found else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return self.coordinator.remaining_today() or {}
 
 
 class LastUpdate(DutchBusEntity, SensorEntity):
@@ -603,16 +706,22 @@ class GtfsStopCode(_Metadata):
         return self.coordinator.stop.get("stop_code")
 
 
-class StopDistance(_Metadata):
-    _attr_native_unit_of_measurement = UnitOfLength.METERS
-    _attr_device_class = SensorDeviceClass.DISTANCE
-
+class StopDistance(DistanceMixin, _Metadata):
     def __init__(self, coordinator: StopCoordinator) -> None:
         super().__init__(coordinator, "distance_m")
 
     @property
-    def native_value(self) -> int | None:
+    def meters(self) -> int | None:
         loc = self.coordinator.location
         if loc is None:
             return None
         return round(distance_m(loc[0], loc[1], self.hass.config.latitude, self.hass.config.longitude))
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        self._update_decimals()  # the position can become known with the first answer of OVapi
+        super()._handle_coordinator_update()
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"distance_m": self.meters}

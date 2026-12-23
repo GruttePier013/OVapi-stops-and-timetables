@@ -23,6 +23,7 @@ from typing import Any
 from .texts import Texts
 
 STATUS_CANCEL = "CANCEL"
+STATUS_TIMETABLE = "TIMETABLE"  # ours: from the timetable of the operator, because OVapi has nothing left
 LIVE_STATUSES = frozenset({"DRIVING", "ARRIVED"})  # OVapi TripStopStatus values that mean "a vehicle is really on its way"
 
 
@@ -217,6 +218,7 @@ def build_view(
                 "exp": exp,
                 "time": d["expected"].astimezone(now.tzinfo).strftime("%H:%M"),
                 "planned": d["planned"].astimezone(now.tzinfo).strftime("%H:%M"),
+                "date": d["expected"].astimezone(now.tzinfo).date().isoformat(),
                 "minutes_until": round_half_up((exp - now_ts) / 60),
                 "delay_min": round_half_up((exp - planned) / 60),
                 "line": d["line"],
@@ -277,6 +279,23 @@ def cancelled_view(
     for item in items:
         del item["_ts"]
     return items
+
+
+def timetable_departures(found: Iterable[dict[str, Any]], tpc: str) -> list[dict[str, Any]]:
+    """What ``timetable.upcoming`` found, in the form of ``parse_passes``; the status says where it comes from."""
+    return [
+        {
+            "journey_id": "",
+            "tpc": tpc,
+            "expected": x["at"],
+            "planned": x["at"],
+            "line": x["line"],
+            "destination": x["destination"],
+            "status": STATUS_TIMETABLE,
+            "transport_type": x["mode"],
+        }
+        for x in found
+    ]
 
 
 def journey_states(
@@ -352,7 +371,12 @@ def summarize(view: list[dict[str, Any]], t: Texts | None = None) -> str:
     t = t or Texts()
     if not view:
         return t("no_buses")
-    return f"{view[0]['time']} ({t('line_short', line=view[0]['line'])})"
+    d = view[0]
+    if d["status"] == STATUS_TIMETABLE:  # '05:53 (Line 74, timetable)'; with the date when it is not within a day
+        key = "timetable_later" if d["minutes_until"] >= 1440 else "timetable_next"
+        _year, month, day = d["date"].split("-")
+        return t(key, line=d["line"], time=d["time"], day=int(day), month=int(month))
+    return f"{d['time']} ({t('line_short', line=d['line'])})"
 
 
 def next_departure_text(view: list[dict[str, Any]], t: Texts | None = None) -> str:
@@ -361,6 +385,8 @@ def next_departure_text(view: list[dict[str, Any]], t: Texts | None = None) -> s
     if not view:
         return t("no_buses")
     d = view[0]
+    if d["status"] == STATUS_TIMETABLE:
+        return summarize(view, t)
     delay = d["delay_min"]
     suffix = f" ({delay:+d} min)" if delay else ""
     return f"{t('line_at', line=d['line'], time=d['time'])}{suffix}"

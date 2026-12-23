@@ -25,9 +25,14 @@ SCHEDULES: dict[str, Spec | None] = {
     "hourly": [(ALL_HOURS, [0])],
     "every_30_min_06_09": _window(MORNING, EVERY_30),
     "every_30_min_16_19": _window(EVENING, EVERY_30),
+    "every_30_min_rush": _window(MORNING, EVERY_30) + _window(EVENING, EVERY_30),
+    # hourly, plus the half hours in both rush hours (the hours themselves are already in 'hourly')
+    "hourly_and_30_min_rush": [(ALL_HOURS, [0]), (MORNING + EVENING, [30])],
     "every_5_min": [(ALL_HOURS, EVERY_5)],
     "every_5_min_rush": _window(MORNING, EVERY_5) + _window(EVENING, EVERY_5),
 }
+
+
 def requests_per_day(key: str) -> int:
     """How many scheduled refreshes a schedule makes per day (each one OVapi request per group of stops)."""
     return sum(len(hours) * len(minutes) for hours, minutes in SCHEDULES.get(key) or [])
@@ -36,7 +41,9 @@ def requests_per_day(key: str) -> int:
 HEAVY_REQUESTS_PER_DAY = 100  # from here the schedule's explanation warns about the load on OVapi
 
 # Commute schedules: with a workday sensor set (Configure -> Settings) they skip weekends and holidays
-WORKDAY_SCHEDULES = frozenset({"every_30_min_06_09", "every_30_min_16_19", "every_5_min_rush"})
+WORKDAY_SCHEDULES = frozenset({"every_30_min_06_09", "every_30_min_16_19", "every_30_min_rush", "every_5_min_rush"})
+# Only the extra rush-hour refreshes (not on the hour) of these schedules skip days off
+WORKDAY_EXTRA_SCHEDULES = frozenset({"hourly_and_30_min_rush"})
 DEFAULT_SCHEDULE = "never"  # only the Refresh button, the zone or your own automation
 
 

@@ -63,7 +63,7 @@ async def test_stop_pauses_after_errors_and_resumes_manually(hass, aioclient_moc
     assert not c.paused and c.consecutive_failures == 1
     await c.async_manual_refresh()
     assert c.paused
-    assert ir.async_get(hass).async_get_issue(DOMAIN, f"stop_paused_{CODE}") is not None
+    assert ir.async_get(hass).async_get_issue(DOMAIN, coord_mod.issue_id(CODE)) is not None
     assert hass.states.get(eid(hass, "binary_sensor", "paused")).state == "on"
     calls = aioclient_mock.call_count
     await c.async_auto_refresh()  # automatic refreshes are skipped while paused
@@ -71,8 +71,50 @@ async def test_stop_pauses_after_errors_and_resumes_manually(hass, aioclient_moc
     await _ok(aioclient_mock)
     await c.async_manual_refresh()  # a manual refresh works and resumes the stop
     assert not c.paused and c.consecutive_failures == 0
-    assert ir.async_get(hass).async_get_issue(DOMAIN, f"stop_paused_{CODE}") is None
+    assert ir.async_get(hass).async_get_issue(DOMAIN, coord_mod.issue_id(CODE)) is None
     assert hass.states.get(eid(hass, "binary_sensor", "paused")).state == "off"
+
+
+async def test_a_paused_stop_tries_again_at_fixed_times(hass, aioclient_mock, freezer):
+    await hass.config.async_set_time_zone("Europe/Amsterdam")
+    freezer.move_to("2026-10-21 14:00:00+02:00")
+    e, c = await _fresh_setup(hass, aioclient_mock, max_errors=1)
+    c.set_schedule("never")
+
+    async def at(moment):
+        freezer.move_to(moment)
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+        freezer.tick(coord_mod.SCHEDULE_SPREAD_S + 1)  # every installation has its own second
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+
+    await _fail(aioclient_mock)
+    await c.async_manual_refresh()
+    assert c.paused and c.retry_at.isoformat() == "2026-10-21T18:00:00+02:00"
+    assert hass.states.get(eid(hass, "binary_sensor", "paused")).attributes["retry_at"] == "2026-10-21T18:00:00+02:00"
+    calls = aioclient_mock.call_count
+    await at("2026-10-21 17:00:00+02:00")
+    assert aioclient_mock.call_count == calls
+    await at("2026-10-21 18:00:00+02:00")  # still failing: the next time
+    assert c.paused and c.triggers[0]["trigger"] == "RTRY" and c.triggers[0]["result"] == "fail"
+    assert c.retry_at.isoformat() == "2026-10-22T06:00:00+02:00"
+
+    await _ok(aioclient_mock)
+    freezer.move_to("2026-10-22 05:59:00+02:00")
+    c.api._record_failure(retry_after=600)  # OVapi asks to wait just then
+    calls = aioclient_mock.call_count
+    await at("2026-10-22 06:00:00+02:00")
+    assert c.paused and aioclient_mock.call_count == calls
+    freezer.tick(600)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert not c.paused and c.retry_at is None and c.triggers[0]["result"] == "ok"
+    assert ir.async_get(hass).async_get_issue(DOMAIN, coord_mod.issue_id(CODE)) is None
+
+    calls = aioclient_mock.call_count
+    await at("2026-10-22 12:00:00+02:00")  # not paused any more: nothing extra
+    assert aioclient_mock.call_count == calls
 
 
 async def test_stop_backs_off_after_an_error(hass, aioclient_mock):
@@ -126,9 +168,9 @@ async def test_unload_removes_repair_issues(hass, aioclient_mock):
     await c.async_manual_refresh()
     e.runtime_data.api._record_failure(retry_after=60)
     reg = ir.async_get(hass)
-    assert reg.async_get_issue(DOMAIN, f"stop_paused_{CODE}") and reg.async_get_issue(DOMAIN, "api_paused")
+    assert reg.async_get_issue(DOMAIN, coord_mod.issue_id(CODE)) and reg.async_get_issue(DOMAIN, "api_paused")
     assert await hass.config_entries.async_unload(e.entry_id)
-    assert reg.async_get_issue(DOMAIN, f"stop_paused_{CODE}") is None and reg.async_get_issue(DOMAIN, "api_paused") is None
+    assert reg.async_get_issue(DOMAIN, coord_mod.issue_id(CODE)) is None and reg.async_get_issue(DOMAIN, "api_paused") is None
 
 
 async def test_startup_refresh_is_limited_to_five_stops_at_a_time(hass, aioclient_mock):
@@ -270,12 +312,23 @@ async def test_distance_to_person_sensor(hass, aioclient_mock):
     hass.states.async_set("person.alice", "not_home", {"latitude": 53.0, "longitude": 6.0, "friendly_name": "Alice"})
     await hass.async_block_till_done()
     st = hass.states.get(sensor)
-    assert int(st.state) % 1000 == 0 and int(st.state) > 50_000  # far away: rounded to whole kilometers
+    assert int(st.state) > 50 and st.attributes["unit_of_measurement"] == "km"  # far away: whole kilometers
+    assert st.attributes["distance_m"] == int(st.state) * 1000
+
+    def decimals():
+        return er.async_get(hass).async_get(sensor).options["sensor"]["suggested_display_precision"]
+
+    assert decimals() == 0
+    for latitude, state, unit, count in ((52.10, "2.2", "km", 1), (52.0975, "1900", "m", 0), (52.12, "4.4", "km", 1)):
+        hass.states.async_set("person.alice", "not_home", {"latitude": latitude, "longitude": 4.25, "friendly_name": "Alice"})
+        await hass.async_block_till_done()
+        st = hass.states.get(sensor)
+        assert (st.state, st.attributes["unit_of_measurement"], decimals()) == (state, unit, count)
     assert st.attributes["person"] == "Alice" and st.attributes["in_zone"] is False
     hass.states.async_set("person.alice", "home", {"latitude": 52.0801, "longitude": 4.2501, "friendly_name": "Alice"})
     await hass.async_block_till_done()
     st = hass.states.get(sensor)
-    assert st.state == "10" and st.attributes["in_zone"] is True  # 13 m, rounded to 10 m
+    assert st.state == "10" and st.attributes["unit_of_measurement"] == "m" and decimals() == 0 and st.attributes["in_zone"] is True  # 13 m, rounded to 10 m
     assert er.async_get(hass).async_get(sensor).entity_category is EntityCategory.DIAGNOSTIC
 
 
@@ -304,42 +357,25 @@ async def _open_settings(hass, e):
     return await hass.config_entries.options.async_configure(r["flow_id"], {"next_step_id": "settings"})
 
 
-async def test_settings_save_protection_cooldown_and_apply_existing_only_when_ticked(hass, aioclient_mock):
+async def test_settings_save_and_the_radius_follows_only_stops_without_their_own(hass, aioclient_mock):
     e, _ = await _fresh_setup(hass, aioclient_mock)
-    sel = eid(hass, "select", "zone_refresh")
-    await hass.services.async_call("select", "select_option", {"entity_id": sel, "option": "every_15_min"}, blocking=True)
-    new = {"default_zone_interval": "every_2_min", "default_radius": 2000, "default_refresh_on_approach": False}
     r = await _open_settings(hass, e)
     assert r["step_id"] == "settings"
-    r = await hass.config_entries.options.async_configure(
-        r["flow_id"], settings_input(zone_cooldown=30, defaults=new, protection={"max_errors": 7, "api_spacing": 5})
+    new = settings_input(
+        presence={"zone_cooldown": 30, "radius": 750}, protection={"max_errors": 7, "api_spacing": 5}
     )
-    assert r["type"] is FlowResultType.CREATE_ENTRY
+    r = await hass.config_entries.options.async_configure(r["flow_id"], new)
+    assert r["type"] is FlowResultType.ABORT and r["reason"] == "settings_saved"
     await hass.async_block_till_done()
-    assert e.options["zone_cooldown"] == 30 and e.options["default_zone_interval"] == "every_2_min"
-    assert (e.options["max_errors"], e.options["api_max_errors"], e.options["api_spacing"]) == (7, 10, 5)
-    sel = eid(hass, "select", "zone_refresh")
-    assert hass.states.get(sel).state == "every_15_min"  # unticked: existing stops keep their choice
-    assert hass.states.get(eid(hass, "number", "proximity_radius")).state != "2000"
+    assert e.options["zone_cooldown"] == 30 and e.options["default_radius"] == 750
+    assert (e.options["max_errors"], e.options["api_max_errors"], e.options["api_spacing"]) == (7, 5, 5)
+    number = eid(hass, "number", "proximity_radius")
+    assert hass.states.get(number).state == "750"  # it had the general radius, so it follows
+    await hass.services.async_call("number", "set_value", {"entity_id": number, "value": 300}, blocking=True)
     r = await _open_settings(hass, e)
-    await hass.config_entries.options.async_configure(r["flow_id"], settings_input(defaults={**new, "apply_existing": True}))
+    r = await hass.config_entries.options.async_configure(r["flow_id"], settings_input(presence={"radius": 1000}))
     await hass.async_block_till_done()
-    assert hass.states.get(eid(hass, "select", "zone_refresh")).state == "every_2_min"
-    assert hass.states.get(eid(hass, "number", "proximity_radius")).state == "2000"
-    assert hass.states.get(eid(hass, "switch", "refresh_on_approach")).state == "off"
-
-
-async def test_first_install_defaults_screen_is_saved(hass, aioclient_mock):
-    aioclient_mock.get(URL.format(CODE), json=passes(CODE))
-    r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
-    assert r["type"] is FlowResultType.FORM and r["step_id"] == "user"
-    keys = {str(k) for k in r["data_schema"].schema}
-    assert keys == {
-        "default_schedule", "default_refresh_when_empty", "default_radius", "default_refresh_on_approach",
-        "default_approach_only", "default_zone_interval", "default_zone_stop_after",
-    }
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"default_zone_interval": "every_10_min"})
-    assert r["type"] is FlowResultType.MENU and r["step_id"] == "menu"
+    assert e.options["default_radius"] == 1000 and hass.states.get(number).state == "300"  # its own radius stays
 
 
 # ---------------------------------------------------------------- actions, buttons, devices
@@ -392,12 +428,12 @@ async def test_diagnostics_config_and_device(hass, aioclient_mock):
     e = entry([{**STOP[0], "lat": 52.08, "lon": 4.25}], persons=["person.alice"])
     await setup(hass, e)
     diag = await async_get_config_entry_diagnostics(hass, e)
-    assert diag["api"]["outage"] is False and diag["stops"][CODE]["health"]["paused"] is False
-    assert diag["stops"][CODE]["config"]["lat"] == "**REDACTED**"
-    assert diag["stops"][CODE]["raw_response"][CODE]["Passes"]
+    assert diag["api"]["outage"] is False and diag["stops"]["stop 1"]["health"]["paused"] is False
+    assert diag["stops"]["stop 1"]["config"]["has_location"] is True
+    assert diag["stops"]["stop 1"]["raw_response"]["code 1"]["Passes"]
     device = find_device(hass, CODE)
     one = await async_get_device_diagnostics(hass, e, device)
-    assert one["settings"]["zone_interval_min"] == 2 and one["raw_response"][CODE]["Passes"]
+    assert one["settings"]["zone_interval_min"] == 2 and one["raw_response"]["code 1"]["Passes"]
     try:
         other = dr.DeviceEntry(identifiers={(DOMAIN, "nope")}, config_entry_id=e.entry_id)
     except TypeError:  # before Home Assistant 2026.10 a device had no single config_entry_id

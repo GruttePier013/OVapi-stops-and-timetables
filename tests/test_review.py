@@ -108,7 +108,7 @@ async def test_oversized_download_is_refused_and_leaves_no_file(hass, aioclient_
     api = DutchBusApi(hass)
     dest = tmp_path / "big.gz"
     with pytest.raises(ValueError, match="larger than expected"):
-        await api._async_download("https://data.ndovloket.nl/big.gz", dest, None)
+        await api.async_download("https://data.ndovloket.nl/big.gz", dest, None)
     assert not dest.exists() and not dest.with_suffix(".part").exists()
 
 
@@ -168,22 +168,20 @@ async def test_live_flag_per_departure(hass, aioclient_mock, freezer):
     assert hass.states.get("sensor.ovapi_k_line_34").attributes["live"] is False
 
 
-async def test_live_only_option_hides_timetable_only_departures_from_states(hass, aioclient_mock, freezer):
-    freezer.move_to("2026-10-21 14:10:00+02:00")  # bus 74 (DRIVING) is gone, only 34 (PLANNED) is left
-    aioclient_mock.get(URL.format("99900421"), json=passes("99900421"))
+async def test_live_departures_go_first_and_planned_ones_count_without_them(hass, aioclient_mock, freezer):
+    freezer.move_to("2026-10-21 14:00:00+02:00")
+    early = {"j9": {"LinePublicNumber": "34", "DestinationName50": "Z", "TargetDepartureTime": "2026-10-21T14:03:00",
+                    "ExpectedDepartureTime": "2026-10-21T14:03:00", "TripStopStatus": "PLANNED"}}
+    aioclient_mock.get(URL.format("99900421"), json=passes("99900421", early))
     e = entry([{"tpc_codes": ["99900421"], "name": "K", **LOC}], live_only=True)
     await setup(hass, e)
-    assert hass.states.get("sensor.ovapi_k_next_departure").state == "unknown"
-    assert hass.states.get("sensor.ovapi_k_line_34").state == "unknown"
-    deps = hass.states.get(eid(hass, "departures"))
-    assert deps.state == "No departures"
-    assert [(d["line"], d["live"]) for d in deps.attributes["departures"]] == [("34", False)]  # still listed
-    # without the option the planned bus does count
-    await hass.config_entries.async_unload(e.entry_id)
-    hass.config_entries.async_update_entry(e, options={})
-    await hass.config_entries.async_setup(e.entry_id)
+    c = e.runtime_data.coordinators["99900421"]
+    assert [(d["line"], d["live"]) for d in c.view()] == [("34", False), ("74", True), ("34", False)]
+    assert [d["line"] for d in c.state_view()] == ["74"]  # the live bus, not the planned one before it
+    assert hass.states.get("sensor.ovapi_k_next_departure").attributes["live"] is True
+    freezer.move_to("2026-10-21 14:10:00+02:00")  # bus 74 (DRIVING) is gone, only 34 (PLANNED) is left
+    c.async_update_listeners()
     await hass.async_block_till_done()
-    # schedule 'never': no refresh by itself after the reload; the action fetches the data
-    await hass.services.async_call("ovapi_bus_departures", "refresh", {"entity_id": "all"}, blocking=True)
-    await hass.async_block_till_done()
-    assert hass.states.get("sensor.ovapi_k_next_departure").state != "unknown"
+    assert [(d["line"], d["live"]) for d in c.state_view()] == [("34", False)]
+    assert hass.states.get("sensor.ovapi_k_next_departure").state == "2026-10-21T12:20:00+00:00"
+    assert hass.states.get(eid(hass, "departures")).state != "No departures"

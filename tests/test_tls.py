@@ -235,7 +235,7 @@ async def test_upgrade_from_110_removes_old_issue_and_option(hass, aioclient_moc
     r = await hass.config_entries.options.async_configure(r["flow_id"], {"next_step_id": "settings"})
     assert not any("insecure" in str(k) for k in r["data_schema"].schema)
     r = await hass.config_entries.options.async_configure(r["flow_id"], settings_input())
-    assert r["type"] is FlowResultType.CREATE_ENTRY
+    assert r["type"] is FlowResultType.ABORT and r["reason"] == "settings_saved"
     await hass.async_block_till_done()
     assert "allow_insecure_ovapi" not in e.options
 

@@ -1,4 +1,4 @@
-"""Binary sensors per stop: 'Live departure' (a bus is really driving) and 'Paused' (refreshes stopped)."""
+"""Binary sensors per stop: 'Driving vehicle' (for the next departure) and 'Paused' (refreshes stopped)."""
 from __future__ import annotations
 
 from typing import Any
@@ -6,21 +6,25 @@ from typing import Any
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import DutchBusConfigEntry, StopCoordinator
 from .sensor import DutchBusEntity, MinuteTickerMixin
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: DutchBusConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant, entry: DutchBusConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
-    coordinators = entry.runtime_data.coordinators.values()
-    async_add_entities([*(LiveDeparture(c) for c in coordinators), *(Paused(c) for c in coordinators)])
+    groups = entry.runtime_data.groups
+    for c in entry.runtime_data.coordinators.values():
+        async_add_entities([LiveDeparture(c), Paused(c)], config_subentry_id=groups.get(c.key))
 
 
 class LiveDeparture(MinuteTickerMixin, DutchBusEntity, BinarySensorEntity):
-    """On while at least one upcoming departure has a live vehicle (OVapi status DRIVING or ARRIVED)."""
+    """On while the next departure has a driving vehicle (OVapi status DRIVING or ARRIVED).
+
+    The same departure as the sensor *Next departure*. The key keeps the older name, and so does the entity id.
+    """
 
     _attr_device_class = BinarySensorDeviceClass.RUNNING
 
@@ -29,7 +33,7 @@ class LiveDeparture(MinuteTickerMixin, DutchBusEntity, BinarySensorEntity):
 
     @property
     def is_on(self) -> bool:
-        return any(d["live"] for d in self.coordinator.view())
+        return any(d["live"] for d in self.coordinator.state_view()[:1])
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -61,4 +65,5 @@ class Paused(DutchBusEntity, BinarySensorEntity):
             "consecutive_errors": c.consecutive_failures,
             "max_errors": c.max_errors,
             "api_paused_for_s": round(c.api.blocked_for),
+            "retry_at": c.retry_at.isoformat() if c.retry_at else None,
         }

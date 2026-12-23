@@ -59,6 +59,35 @@ def chb_xml(namespace: str = "") -> str:
     )
 
 
+def links_xml() -> str:
+    """The stop lookup table as NDOV Loket publishes it: per quay the operators and their own codes (Dec 2026)."""
+
+    def link(owner: str, user: str, thru: str = "") -> str:
+        end = f"<validthru>{thru}</validthru>" if thru else ""
+        return (
+            f"<userstopcodedata><dataownercode>{owner}</dataownercode><userstopcode>{user}</userstopcode>"
+            f"<validfrom>2014-12-14 00:00:00</validfrom>{end}</userstopcodedata>"
+        )
+
+    def quay(number: str, *links: str) -> str:
+        return (
+            f"<quay><quaycode>NL:Q:{number}</quaycode><quayref>NL:CHB:Quay:{number}</quayref>"
+            f"<stopplacecode>NL:S:{number}</stopplacecode><stopplaceref>NL:CHB:StopPlace:{number}</stopplaceref>"
+            f"<userstopcodes>{''.join(links)}</userstopcodes></quay>"
+        )
+
+    quays = [
+        quay("99900411", link("ARR", "99900411"), link("QBZ", "99900451")),  # two operators, own code
+        quay("99900412", link("ARR", "99900412"), link("CXX", "90109999", "2020-01-01 00:00:00")),  # one has ended
+        quay("82000101", link("RET", "HA2614"), link("GVB", "123")),
+    ]
+    place = "<stopplace><stopplacecode>NL:S:ah</stopplacecode><userstopcodes>" + link("NS", "ah") + "</userstopcodes></stopplace>"
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n<export>\n<quays>' + "\n".join(quays)
+        + f"</quays><stopplaces>{place}</stopplaces></export>"
+    )
+
+
 def psa_xml() -> str:
     def rec(owner, user, quay, thru=""):
         thru_xml = f"<Validthru>{thru}</Validthru>" if thru else ""
@@ -88,7 +117,7 @@ def gz(text: str) -> bytes:
 
 
 def listing_html(date: str = "2026-10-22", older: str = "2026-10-14") -> str:
-    base = "http://data.ndovloket.nl/haltes"
+    base = "https://data.ndovloket.nl/haltes"
     return (
         "<html><body><table>"
         f'<tr><td><a href="{base}/ExportCHB_{older}.xml.gz">ExportCHB_{older}.xml.gz</a></td></tr>'

@@ -2,7 +2,7 @@
 # The version comes from custom_components/ovapi_bus_departures/manifest.json, the release text from that
 # version's section in CHANGELOG.md (plus skipped versions since the previous tag, see scripts/release_notes.py).
 # The tag (v<version>) is set on the commit the workflow runs on (main by default).
-# Assets: ovapi_bus_departures.zip (for HACS, zip_release) and ovapi_bus_departures.zip.sha256.
+# Assets: ovapi_bus_departures.zip (for the Marketplace, zip_release) and ovapi_bus_departures.zip.sha256.
 
 name: Make release
 
@@ -58,7 +58,7 @@ jobs:
           version="${{ steps.version.outputs.version }}"
           previous=$(git tag --list 'v*' --sort=-version:refname | head -1)
           python3 scripts/release_notes.py "$version" "${previous#v}" > notes.md
-          printf '\n### Upgrade\nUpdate via HACS and restart Home Assistant. Existing stops and settings stay.\n' >> notes.md
+          printf '\n### Upgrade\nUpdate in the Marketplace (Settings → Marketplace) and restart Home Assistant. Existing stops and settings stay.\n' >> notes.md
 
       - name: 📦 Zip and checksum
         run: |
