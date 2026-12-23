@@ -7,7 +7,7 @@
 
 <h1 align="center">OV Timetables</h1>
 
-<h3 align="center">🇳🇱 Dutch buses, trams, metros and ferries on your Home Assistant map,<br>with live departure times and timetables.</h3>
+<h3 align="center">🇳🇱 Dutch buses, trams, metros and ferries<br>on your Home Assistant map, with live departure times.</h3>
 
 <p align="center">Openbaar vervoer (OV) in Nederland: actuele vertrektijden van bus, tram, metro en veerboot bij jouw haltes, op de kaart van Home Assistant.</p>
 
