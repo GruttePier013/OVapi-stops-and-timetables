@@ -44,10 +44,10 @@ body:
     attributes:
       label: Logs
       description: |
-        Turn on debug logging (Settings → Devices & services → OVapi bus departures → ⋮ → Enable debug logging), reproduce, then turn it off and paste the relevant part.
+        Turn on debug logging (Settings → Devices & services → OV Timetables → ⋮ → Enable debug logging), reproduce, then turn it off and paste the relevant part.
       render: shell
   - type: textarea
     id: diagnostics
     attributes:
       label: Diagnostics
-      description: Drag the diagnostics file here (⋮ → Download diagnostics). Addresses and coordinates are already redacted.
+      description: Drag the diagnostics file here (⋮ → Download diagnostics). Use the one of the integration, not of a single device (that file name holds the name of the stop). The names, codes and lines of your stops, addresses and coordinates are left out.

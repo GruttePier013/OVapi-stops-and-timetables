@@ -2,11 +2,9 @@
 import re
 
 import pytest
-from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMockResponse
 
-from custom_components.ovapi_bus_departures.api import AddressNotFound, DutchBusApi, get_api, spelling_corrections
-from custom_components.ovapi_bus_departures.const import DOMAIN
+from custom_components.ovapi_bus_departures.api import AddressNotFound, DutchBusApi, spelling_corrections
 
 
 def doc(name, kind, lon=4.25, lat=52.08):
@@ -81,29 +79,3 @@ def test_spelling_corrections_shapes():
     flat = {"suggestions": ["amstedam", {"numFound": 1, "suggestion": [{"word": "amsterdam"}]}]}
     assert spelling_corrections("de amstedam", flat) == ["de amsterdam"]
     assert spelling_corrections("x", {"suggestions": "garbage", "collations": 5}) == []
-
-
-async def test_flow_shows_the_corrected_spelling(hass, monkeypatch):
-    calls = []
-
-    async def fake_locate(text):
-        calls.append(text)
-        return 52.08, 4.25, "Voorbeeldlaan Voorbeeldstad", "weg"
-
-    monkeypatch.setattr(get_api(hass), "async_locate", fake_locate)
-    r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {})
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"next_step_id": "search"})
-    loc = {"latitude": 52.0, "longitude": 4.0, "radius": 250}
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"place": "Voorbeeldlan Voorbeedstad", "location": loc})
-    assert r["type"] is FlowResultType.FORM and r["step_id"] == "search"
-    assert "Voorbeeldlan Voorbeedstad" in r["description_placeholders"]["corrected"]
-    assert "Voorbeeldlaan Voorbeeldstad" in r["description_placeholders"]["corrected"]
-    place = next(k for k in r["data_schema"].schema if str(k) == "place")
-    assert place.description["suggested_value"] == "Voorbeeldlaan Voorbeeldstad"
-    # submitting the corrected text does not look it up again (and the note is gone)
-    r = await hass.config_entries.flow.async_configure(
-        r["flow_id"], {"place": "Voorbeeldlaan Voorbeeldstad", "location": {"latitude": 52.08, "longitude": 4.25, "radius": 250}}
-    )
-    assert calls == ["Voorbeeldlan Voorbeedstad"]
-    assert r.get("step_id") != "search"  # on to the stop file download

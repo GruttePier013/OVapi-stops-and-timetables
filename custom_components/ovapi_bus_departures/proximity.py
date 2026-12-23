@@ -21,11 +21,16 @@ from homeassistant.const import (
 from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HomeAssistant, State, callback
 from homeassistant.util import dt as dt_util
 
+from .activity import activity_sensor, current_activity
 from .api import distance_m
 from .const import (
     APPROACH_HOLD_MIN,
     APPROACH_MAX_ACCURACY_M,
     APPROACH_MIN_DELTA_M,
+    CONF_FOLLOW,
+    CONF_IGNORE_ACTIVITIES,
+    CONF_PERSONS,
+    DEFAULT_IGNORE_ACTIVITIES,
     JUMP_CONFIRM_M,
     JUMP_MAX_SPEED_MS,
     JUMP_MIN_M,
@@ -72,6 +77,21 @@ def coarse_distance(meters: int) -> int:
     return round(meters / 1000) * 1000
 
 
+def in_home_zone(hass: HomeAssistant, lat: float, lon: float) -> bool:
+    """Is this position inside the Home Assistant home zone?"""
+    home = hass.states.get("zone.home")
+    attrs = home.attributes if home else {}
+    try:
+        return distance_m(
+            lat,
+            lon,
+            float(attrs.get("latitude", hass.config.latitude)),
+            float(attrs.get("longitude", hass.config.longitude)),
+        ) <= float(attrs.get("radius", hass.config.radius))
+    except (TypeError, ValueError):
+        return False
+
+
 class ProximityTracker:
     def __init__(
         self,
@@ -81,7 +101,8 @@ class ProximityTracker:
     ) -> None:
         self.hass = hass
         self.coordinators = coordinators
-        self.persons = set(persons)  # empty = all persons; explicit entries may also be device trackers
+        self._activity_sensors: dict[str, str] = {}  # followed person/tracker -> activity sensor of the phone
+        self.persons = set(persons)
         # reference (distance, GPS accuracy) per (stop, person) used to detect approaching;
         # only kept while the person is inside the approach zone of that stop with a usable GPS fix
         self._reference: dict[tuple[str, str], tuple[int, float]] = {}
@@ -100,16 +121,69 @@ class ProximityTracker:
             event_filter=self._is_followed_event,
         )
 
+    @property
+    def persons(self) -> set[str]:
+        """The general choice: empty = all persons; explicit entries may also be device trackers."""
+        return self._persons
+
+    @persons.setter
+    def persons(self, persons: set[str]) -> None:
+        self._persons = persons
+        # looked at for every state change in Home Assistant, so worked out once
+        choices = [self.followed_by(c) for c in self.coordinators.values() if self.follows(c)]
+        self._everyone = not all(choices)
+        self._watched = set().union(*choices)
+
+    def _ignored_activities(self) -> list[str]:
+        """Someone doing one of these does not count as near a stop; empty = the activity plays no part.
+
+        Read from the options when needed, so a change under Configure works right away. Used whenever the phone of
+        a person reports it: the companion app has this sensor switched off until someone turns it on.
+        """
+        for coordinator in self.coordinators.values():
+            options = coordinator.entry.options
+            return list(options.get(CONF_IGNORE_ACTIVITIES, DEFAULT_IGNORE_ACTIVITIES))  # one entry for all stops
+        return []
+
+    @staticmethod
+    def follows(coordinator: StopCoordinator) -> bool:
+        """Does this stop follow persons at all? (opt-out per stop)"""
+        return coordinator.stop.get(CONF_FOLLOW, True) is not False
+
+    def followed_by(self, coordinator: StopCoordinator) -> set[str]:
+        """Whom this stop follows: its own choice if it has one, otherwise the general one; empty = everyone."""
+        own = coordinator.stop.get(CONF_PERSONS)
+        return self.persons if own is None else set(own)
+
     @callback
     def _is_followed_event(self, data: EventStateChangedData) -> bool:
         entity_id = str(data["entity_id"])
-        return entity_id in self.persons if self.persons else entity_id.startswith("person.")
+        return (
+            entity_id in self._watched
+            or (self._everyone and entity_id.startswith("person."))
+            or (entity_id.startswith("sensor.") and entity_id in self._activity_sensors.values())
+        )
+
+    def _ignores(self, entity: str) -> bool:
+        """Is this person driving or cycling (or another chosen activity), so not someone waiting for a bus?"""
+        if not (ignored := self._ignored_activities()):
+            return False
+        if (sensor := activity_sensor(self.hass, entity)) is None:
+            self._activity_sensors.pop(entity, None)
+            return False
+        self._activity_sensors[entity] = sensor
+        return current_activity(self.hass, sensor) in ignored
 
     @callback
     def _handle_state_change(self, event: Event[EventStateChangedData]) -> None:
         old, new = event.data.get("old_state"), event.data.get("new_state")
-        if old is not None and new is not None and old.state == new.state and _moved_less_than(old, new, 5):
-            return  # e.g. only battery or accuracy changed
+        if (
+            old is not None
+            and new is not None
+            and old.state == new.state
+            and (event.data["entity_id"] in self._activity_sensors.values() or _moved_less_than(old, new, 5))
+        ):
+            return  # e.g. only battery, accuracy or the confidence of the activity changed
         for c in self.coordinators.values():
             self.evaluate(c, trigger=True)
 
@@ -124,7 +198,7 @@ class ProximityTracker:
                 return _coordinates(zone)
         return None
 
-    def _positions(self) -> dict[str, tuple[float, float, float | None]]:
+    def _positions(self, persons: set[str]) -> dict[str, tuple[float, float, float | None]]:
         """Where the followed persons/devices are: ``(latitude, longitude, gps_accuracy)``.
 
         - ``unavailable`` / ``unknown``: not present (an old position must not count as being nearby).
@@ -133,8 +207,8 @@ class ProximityTracker:
           the position of that zone, with accuracy ``None``. Such a position says where someone is,
           not how they move, so it never counts as approaching.
         """
-        if self.persons:
-            states = [st for entity_id in self.persons if (st := self.hass.states.get(entity_id)) is not None]
+        if persons:
+            states = [st for entity_id in persons if (st := self.hass.states.get(entity_id)) is not None]
         else:
             states = self.hass.states.async_all("person")
         out: dict[str, tuple[float, float, float | None]] = {}
@@ -169,7 +243,7 @@ class ProximityTracker:
                 if not confirmed:
                     if suspect is None or (suspect[0], suspect[1]) != gps:
                         self.ignored_jumps += 1
-                        _LOGGER.debug("Ignoring a GPS jump of %d m of %s (needs a second fix)", jump, entity)
+                        _LOGGER.debug("Ignoring a GPS jump of %d m (needs a second fix)", jump)
                     if suspect is None or when > suspect[2]:
                         self._suspect[entity] = (gps[0], gps[1], when)
                     return previous[0], previous[1], previous[2]
@@ -237,16 +311,19 @@ class ProximityTracker:
     @callback
     def evaluate(self, coordinator: StopCoordinator, trigger: bool) -> None:
         loc = coordinator.location
-        if loc is None:
+        if loc is None or not self.follows(coordinator):
             coordinator.set_proximity({}, None)
             return
         fixes = {
             entity: (round(distance_m(loc[0], loc[1], lat, lon)), accuracy)
-            for entity, (lat, lon, accuracy) in self._positions().items()
+            for entity, (lat, lon, accuracy) in self._positions(self.followed_by(coordinator)).items()
         }
+        # Someone driving or cycling past does not count as near the stop: getting off or parking makes them arrive.
+        # The distance sensor still shows the nearest person, whatever they are doing.
+        present = {e: fix for e, fix in fixes.items() if not self._ignores(e)}
         coordinator.zone_positioned = {e for e, (_d, acc) in fixes.items() if acc is None}
-        self._update_approach(coordinator, fixes)
-        nearby = {e: d for e, (d, acc) in fixes.items() if self._inside(coordinator, e, d, acc)}
+        self._update_approach(coordinator, present)
+        nearby = {e: d for e, (d, acc) in present.items() if self._inside(coordinator, e, d, acc)}
         nearest_entity = min(fixes, key=lambda e: fixes[e][0]) if fixes else None
         nearest = coarse_distance(fixes[nearest_entity][0]) if nearest_entity else None
         coordinator.set_proximity(nearby, nearest, trigger=trigger, nearest_entity=nearest_entity)

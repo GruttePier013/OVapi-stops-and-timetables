@@ -6,7 +6,7 @@ from typing import Any
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.const import STATE_OFF, EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from .const import (
@@ -14,20 +14,22 @@ from .const import (
     CONF_DEFAULT_APPROACH_ONLY,
     CONF_DEFAULT_REFRESH_ON_ZONE,
     CONF_DEFAULT_REFRESH_WHEN_EMPTY,
+    CONF_SETTINGS,
     DAY_END_HOUR,
     DAY_START_HOUR,
 )
 from .coordinator import DutchBusConfigEntry, StopCoordinator
-from .parser import distance_m
 from .profiles import stop_defaults
+from .proximity import in_home_zone
 from .sensor import DutchBusEntity
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: DutchBusConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant, entry: DutchBusConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
+    groups = entry.runtime_data.groups
     for c in entry.runtime_data.coordinators.values():
-        async_add_entities([RefreshOnApproach(c), ApproachOnly(c), RefreshWhenEmpty(c)])
+        async_add_entities([RefreshOnApproach(c), ApproachOnly(c), RefreshWhenEmpty(c)], config_subentry_id=groups.get(c.key))
 
 
 class RefreshOnApproach(DutchBusEntity, SwitchEntity, RestoreEntity):
@@ -42,17 +44,7 @@ class RefreshOnApproach(DutchBusEntity, SwitchEntity, RestoreEntity):
     def _in_home_zone(self) -> bool:
         """Is the stop inside the Home Assistant home zone? Then 'refresh in zone' is off by default."""
         loc = self.coordinator.location
-        if loc is None:
-            return False
-        home = self.hass.states.get("zone.home")
-        attrs = home.attributes if home else {}
-        lat = attrs.get("latitude", self.hass.config.latitude)
-        lon = attrs.get("longitude", self.hass.config.longitude)
-        radius = attrs.get("radius", self.hass.config.radius)
-        try:
-            return distance_m(loc[0], loc[1], float(lat), float(lon)) <= float(radius)
-        except (TypeError, ValueError):
-            return False
+        return loc is not None and in_home_zone(self.hass, *loc)
 
     @property
     def available(self) -> bool:
@@ -69,6 +61,8 @@ class RefreshOnApproach(DutchBusEntity, SwitchEntity, RestoreEntity):
         last = await self.async_get_last_state()
         if last is not None:
             self._attr_is_on = last.state != STATE_OFF
+        elif CONF_DEFAULT_REFRESH_ON_ZONE in (self.coordinator.stop.get(CONF_SETTINGS) or {}):
+            pass  # chosen in the config flow, which already starts with 'off' for a stop in the home zone
         elif self._in_home_zone():
             self._attr_is_on = False  # everyone at home would make the stop 'in the zone' all the time
         self.coordinator.refresh_on_approach = bool(self._attr_is_on)

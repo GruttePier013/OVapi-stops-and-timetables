@@ -5,7 +5,7 @@ import asyncio
 
 from homeassistant.components.button import ButtonEntity
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import TRIG_BUTTON, TRIG_BUTTON_ALL
 from .coordinator import DutchBusConfigEntry, StopCoordinator
@@ -13,11 +13,12 @@ from .sensor import DutchBusEntity
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: DutchBusConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant, entry: DutchBusConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
-    entities: list[ButtonEntity] = [RefreshButton(c) for c in entry.runtime_data.coordinators.values()]
-    entities.append(RefreshAllButton(entry))
-    async_add_entities(entities)
+    groups = entry.runtime_data.groups
+    for c in entry.runtime_data.coordinators.values():
+        async_add_entities([RefreshButton(c)], config_subentry_id=groups.get(c.key))
+    async_add_entities([RefreshAllButton(entry)])
 
 
 class RefreshButton(DutchBusEntity, ButtonEntity):

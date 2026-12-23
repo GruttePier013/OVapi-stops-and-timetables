@@ -1,425 +1,675 @@
 {
   "config": {
     "step": {
-      "user": {
-        "title": "Standaardinstellingen",
-        "description": "Standaardwaarden voor nieuwe haltes: vernieuwen en 'vernieuwen als in zone'. Later te wijzigen via Configureren → Instellingen, per halte via de instellingen-entiteiten.",
+      "general": {
+        "title": "Algemene vragen",
+        "description": "{stepper}\n\nDit vragen we alleen bij je eerste halte. Je kunt het later aanpassen bij Instellingen.",
         "data": {
-          "default_schedule": "Vernieuwingsfrequentie",
-          "default_refresh_when_empty": "Verversen als vertrektijden leeg zijn",
-          "default_radius": "Zone radius",
-          "default_refresh_on_approach": "Vernieuwen als in zone",
-          "default_approach_only": "Alleen vernieuwen bij naderen",
-          "default_zone_interval": "Vernieuwingsfrequentie in zone",
-          "default_zone_stop_after": "Vernieuwen in zone stoppen na"
-        },
-        "data_description": {
-          "default_schedule": "Hoe vaak een halte zichzelf ververst, los van de zone. 'Nooit' = alleen de knop, de zone of je eigen automatisering. 'Elke 5 min' de hele dag is 288 verzoeken per dag per halte: gebruik liever de zone of een spitsschema.",
-          "default_refresh_when_empty": "Ververs één keer als het laatste vertrek van een halte weg is (overdag), ook als er niemand in de buurt is. Uit: de vernieuwingsfrequentie is de grens ('Dagelijks' is één keer per dag, 'Nooit' is nooit).",
-          "default_radius": "Straal rond de halte (meters) waarbinnen een persoon als 'in de zone' telt.",
-          "default_refresh_on_approach": "Ververs zodra een gevolgd persoon de zone binnenkomt. Staat een halte in de thuiszone van Home Assistant, dan staat dit voor die halte uit.",
-          "default_approach_only": "Na de eerste vernieuwing bij binnenkomst alleen verversen als iemand binnen de zone minstens 25 m dichterbij is gekomen (meer bij een onnauwkeurige GPS-positie).",
-          "default_zone_interval": "Hoe vaak er ververst wordt zolang iemand in de zone is. 'Bij binnenkomst' = één keer per bezoek.",
-          "default_zone_stop_after": "Na hoeveel minuten een bezoek niet meer ververst, ook als je in de zone blijft."
-        }
-      },
-      "search": {
-        "title": "Haltes zoeken",
-        "description": "Zoek op plaatsnaam of adres en toets **Enter**. Gebruik vervolgens de bijgewerkte kaart en marker om in een zone bushaltes te zoeken: verplaats de marker op de kaart of maak de zone groter (50–5000 m).{corrected}",
-        "data": {
-          "place": "Adres of plaatsnaam",
-          "location": "Zone om haltes in te zoeken",
-          "modes": "Vervoerstypen"
-        },
-        "data_description": {
-          "modes": "Standaard alleen bus. Tram, metro en veerboot hebben ook realtime gegevens bij OVapi."
-        }
-      },
-      "select_stop": {
-        "title": "Selecteer haltes",
-        "description": "Selecteer de bushaltes om toe te voegen. Elke halte wordt een apparaat in Home Assistant.\n\n{notices}Gevonden bushaltes: {count}",
-        "data": {
-          "stop_1": "{stop_1_name} · 📍 TPC {stop_1_tpc} · {stop_1_km} km van huis{stop_1_compass}",
-          "stop_2": "{stop_2_name} · 📍 TPC {stop_2_tpc} · {stop_2_km} km van huis{stop_2_compass}",
-          "stop_3": "{stop_3_name} · 📍 TPC {stop_3_tpc} · {stop_3_km} km van huis{stop_3_compass}",
-          "stop_4": "{stop_4_name} · 📍 TPC {stop_4_tpc} · {stop_4_km} km van huis{stop_4_compass}",
-          "stop_5": "{stop_5_name} · 📍 TPC {stop_5_tpc} · {stop_5_km} km van huis{stop_5_compass}",
-          "stop_6": "{stop_6_name} · 📍 TPC {stop_6_tpc} · {stop_6_km} km van huis{stop_6_compass}",
-          "stop_7": "{stop_7_name} · 📍 TPC {stop_7_tpc} · {stop_7_km} km van huis{stop_7_compass}",
-          "stop_8": "{stop_8_name} · 📍 TPC {stop_8_tpc} · {stop_8_km} km van huis{stop_8_compass}",
-          "stop_9": "{stop_9_name} · 📍 TPC {stop_9_tpc} · {stop_9_km} km van huis{stop_9_compass}",
-          "stop_10": "{stop_10_name} · 📍 TPC {stop_10_tpc} · {stop_10_km} km van huis{stop_10_compass}",
-          "stop_11": "{stop_11_name} · 📍 TPC {stop_11_tpc} · {stop_11_km} km van huis{stop_11_compass}",
-          "stop_12": "{stop_12_name} · 📍 TPC {stop_12_tpc} · {stop_12_km} km van huis{stop_12_compass}",
-          "stop_13": "{stop_13_name} · 📍 TPC {stop_13_tpc} · {stop_13_km} km van huis{stop_13_compass}",
-          "stop_14": "{stop_14_name} · 📍 TPC {stop_14_tpc} · {stop_14_km} km van huis{stop_14_compass}",
-          "stop_15": "{stop_15_name} · 📍 TPC {stop_15_tpc} · {stop_15_km} km van huis{stop_15_compass}",
-          "stop_16": "{stop_16_name} · 📍 TPC {stop_16_tpc} · {stop_16_km} km van huis{stop_16_compass}",
-          "stop_17": "{stop_17_name} · 📍 TPC {stop_17_tpc} · {stop_17_km} km van huis{stop_17_compass}",
-          "stop_18": "{stop_18_name} · 📍 TPC {stop_18_tpc} · {stop_18_km} km van huis{stop_18_compass}",
-          "stop_19": "{stop_19_name} · 📍 TPC {stop_19_tpc} · {stop_19_km} km van huis{stop_19_compass}",
-          "stop_20": "{stop_20_name} · 📍 TPC {stop_20_tpc} · {stop_20_km} km van huis{stop_20_compass}",
-          "stop_21": "{stop_21_name} · 📍 TPC {stop_21_tpc} · {stop_21_km} km van huis{stop_21_compass}",
-          "stop_22": "{stop_22_name} · 📍 TPC {stop_22_tpc} · {stop_22_km} km van huis{stop_22_compass}",
-          "stop_23": "{stop_23_name} · 📍 TPC {stop_23_tpc} · {stop_23_km} km van huis{stop_23_compass}",
-          "stop_24": "{stop_24_name} · 📍 TPC {stop_24_tpc} · {stop_24_km} km van huis{stop_24_compass}",
-          "stop_25": "{stop_25_name} · 📍 TPC {stop_25_tpc} · {stop_25_km} km van huis{stop_25_compass}"
-        },
-        "data_description": {
-          "stop_1": "Huidige vertrektijden OVapi:\n\n{stop_1_rows}",
-          "stop_2": "Huidige vertrektijden OVapi:\n\n{stop_2_rows}",
-          "stop_3": "Huidige vertrektijden OVapi:\n\n{stop_3_rows}",
-          "stop_4": "Huidige vertrektijden OVapi:\n\n{stop_4_rows}",
-          "stop_5": "Huidige vertrektijden OVapi:\n\n{stop_5_rows}",
-          "stop_6": "Huidige vertrektijden OVapi:\n\n{stop_6_rows}",
-          "stop_7": "Huidige vertrektijden OVapi:\n\n{stop_7_rows}",
-          "stop_8": "Huidige vertrektijden OVapi:\n\n{stop_8_rows}",
-          "stop_9": "Huidige vertrektijden OVapi:\n\n{stop_9_rows}",
-          "stop_10": "Huidige vertrektijden OVapi:\n\n{stop_10_rows}",
-          "stop_11": "Huidige vertrektijden OVapi:\n\n{stop_11_rows}",
-          "stop_12": "Huidige vertrektijden OVapi:\n\n{stop_12_rows}",
-          "stop_13": "Huidige vertrektijden OVapi:\n\n{stop_13_rows}",
-          "stop_14": "Huidige vertrektijden OVapi:\n\n{stop_14_rows}",
-          "stop_15": "Huidige vertrektijden OVapi:\n\n{stop_15_rows}",
-          "stop_16": "Huidige vertrektijden OVapi:\n\n{stop_16_rows}",
-          "stop_17": "Huidige vertrektijden OVapi:\n\n{stop_17_rows}",
-          "stop_18": "Huidige vertrektijden OVapi:\n\n{stop_18_rows}",
-          "stop_19": "Huidige vertrektijden OVapi:\n\n{stop_19_rows}",
-          "stop_20": "Huidige vertrektijden OVapi:\n\n{stop_20_rows}",
-          "stop_21": "Huidige vertrektijden OVapi:\n\n{stop_21_rows}",
-          "stop_22": "Huidige vertrektijden OVapi:\n\n{stop_22_rows}",
-          "stop_23": "Huidige vertrektijden OVapi:\n\n{stop_23_rows}",
-          "stop_24": "Huidige vertrektijden OVapi:\n\n{stop_24_rows}",
-          "stop_25": "Huidige vertrektijden OVapi:\n\n{stop_25_rows}"
-        }
-      },
-      "stop_details": {
-        "title": "Halte instellen",
-        "description": "{progress}\n\nEerstvolgende bussen in deze richting: {direction}\n\nVink de lijnen aan die je wilt zien. De lijst toont de lijnen die nu in deze richting rijden (volgens OVapi); niets aanvinken = alle lijnen, ook lijnen die later verschijnen. Ontbreekt een lijn (bijv. 's nachts), vul hem dan hieronder in.",
-        "data": {
-          "name": "Naam",
-          "lines": "Lijnen tonen (leeg = alle lijnen)",
-          "extra_lines": "Andere lijnen (handmatig, optioneel)",
-          "destinations": "Alleen bestemmingen met… (kommagescheiden, leeg = alle)",
-          "profile": "Hoe gebruik je deze halte?",
-          "area": "Ruimte"
-        },
-        "data_description": {
-          "destinations": "Bijv. Station, Noord: toont alleen vertrekken waarvan de bestemming een van deze woorden bevat.",
-          "profile": "Zet in één keer de vernieuwingsinstellingen van deze halte. Elke instelling blijft daarna aan te passen op het apparaat van de halte.",
-          "area": "Ruimte of gebied van het apparaat van de halte, bijvoorbeeld voor Assist ('wanneer gaat de bus in de gang?') en dashboards."
-        }
-      },
-      "manual": {
-        "title": "TPC-codes invoeren",
-        "description": "Voer één of meer OVapi timing-pointcodes in, gescheiden door komma's (bijv. 12345678). Daarna kies je naam en lijnen.",
-        "data": {
-          "tpc_codes": "TPC-code(s)"
-        }
-      },
-      "edit_stop": {
-        "title": "Welke halte?",
-        "data": {
-          "stop": "Halte"
-        }
-      },
-      "edit_details": {
-        "title": "Halte bewerken",
-        "data": {
-          "name": "Naam",
-          "tpc_codes": "TPC-code(s)",
-          "lines": "Lijnen tonen (leeg = alle lijnen)",
-          "extra_lines": "Andere lijnen (handmatig, optioneel)",
-          "destinations": "Alleen bestemmingen met… (kommagescheiden, leeg = alle)",
-          "marker": "Positie van de marker op de kaart",
-          "marker_reset": "Marker terugzetten naar de oorspronkelijke positie",
-          "profile": "Hoe gebruik je deze halte?",
-          "area": "Ruimte"
-        },
-        "data_description": {
-          "destinations": "Bijv. Station, Noord: toont alleen vertrekken waarvan de bestemming een van deze woorden bevat.",
-          "marker": "Sleep de pin om alleen de marker op de HA-kaart te verschuiven. Afstanden en zones blijven de echte haltepositie gebruiken.",
-          "marker_reset": "Vink aan en verstuur om de verschoven marker te resetten.",
-          "profile": "Kies een profiel om de vernieuwingsinstellingen van deze halte opnieuw te zetten (de zone-radius blijft). 'Houden' verandert niets.",
-          "area": "Ruimte of gebied van het apparaat van de halte, bijvoorbeeld voor Assist ('wanneer gaat de bus in de gang?') en dashboards."
-        }
-      },
-      "extra_options": {
-        "title": "Extra opties",
-        "description": "Laatste instellingen voor de gekozen haltes.",
-        "data": {
-          "direction_in_name": "Richting in de apparaatnaam opnemen (to …)",
-          "stale_hours": "Na hoeveel uur zijn busgegevens verouderd?",
-          "refresh_ndov": "NDOV data {ndov_days} dagen oud (bestand van {ndov_date}) opnieuw downloaden"
-        },
-        "data_description": {
-          "direction_in_name": "Standaard aan. Uit: alleen de haltenaam (bijvoorbeeld Voorbeeldstad, Markt); aan: Voorbeeldstad, Markt to Station.",
-          "stale_hours": "Standaard 12 uur. Daarna tonen de haltes 'Data vernieuwen' en een halte met vraagteken. Later te wijzigen via Configureren → Instellingen.",
-          "refresh_ndov": "Selecteer deze optie als je de nieuwe of gewijzigde halte niet in de lijst hebt staan. De configuratie begint dan opnieuw met downloaden."
-        }
-      },
-      "menu": {
-        "title": "OVapi bussen en halteinformatie",
-        "menu_options": {
-          "search": "Haltes zoeken in een zone op de kaart",
-          "manual": "TPC-codes invoeren"
-        }
-      }
-    },
-    "error": {
-      "address_not_found": "Adres niet gevonden door PDOK.",
-      "cannot_connect": "Verbinding mislukt (PDOK of OVapi). Zie het logboek.",
-      "tpc_not_found": "OVapi kent deze TPC-code niet. Controleer de code; je kunt hem testen via v0.ovapi.nl/tpc/ gevolgd door de code.",
-      "invalid_tpc": "Geen geldige TPC-code gevonden (maximaal 20 codes).",
-      "no_selection": "Kies minstens één richting.",
-      "place_not_found": "Plaats of adres niet gevonden bij PDOK."
-    },
-    "abort": {
-      "no_stops": "Geen haltes gevonden binnen deze radius.",
-      "already_configured": "Deze halte is al toegevoegd.",
-      "single_instance_allowed": "Er is al een configuratie. Voeg haltes toe via Configureren.",
-      "chb_failed": "De haltes konden niet worden opgezocht (haltebestand van NDOV Loket niet beschikbaar). Probeer het later opnieuw of voeg een halte toe via 'TPC-codes invoeren'.",
-      "no_stops_configured": "Er zijn nog geen haltes ingesteld.",
-      "reconfigure_successful": "De halte is bijgewerkt."
-    },
-    "progress": {
-      "download": "Het haltebestand van NDOV Loket wordt gedownload (±13 MB). Dit gebeurt alleen de eerste keer en daarna eens in de 14 dagen; de voortgang staat in procenten in de cirkel.",
-      "unpack": "Het haltebestand wordt uitgepakt (±300 MB XML, gestreamd) en omgezet naar een compacte index. Dit kan op een Raspberry Pi enkele minuten duren; de voortgang staat in procenten in de cirkel.",
-      "load_stops": "De bushaltes in je zone worden opgezocht en live bij OVapi gecontroleerd."
-    }
-  },
-  "options": {
-    "step": {
-      "search": {
-        "title": "Haltes zoeken",
-        "description": "Zoek op plaatsnaam of adres en toets **Enter**. Gebruik vervolgens de bijgewerkte kaart en marker om in een zone bushaltes te zoeken: verplaats de marker op de kaart of maak de zone groter (50–5000 m).{corrected}",
-        "data": {
-          "place": "Adres of plaatsnaam",
-          "location": "Zone om haltes in te zoeken",
-          "modes": "Vervoerstypen"
-        },
-        "data_description": {
-          "modes": "Standaard alleen bus. Tram, metro en veerboot hebben ook realtime gegevens bij OVapi."
-        }
-      },
-      "select_stop": {
-        "title": "Selecteer haltes",
-        "description": "Selecteer de bushaltes om toe te voegen. Elke halte wordt een apparaat in Home Assistant.\n\n{notices}Gevonden bushaltes: {count}",
-        "data": {
-          "stop_1": "{stop_1_name} · 📍 TPC {stop_1_tpc} · {stop_1_km} km van huis{stop_1_compass}",
-          "stop_2": "{stop_2_name} · 📍 TPC {stop_2_tpc} · {stop_2_km} km van huis{stop_2_compass}",
-          "stop_3": "{stop_3_name} · 📍 TPC {stop_3_tpc} · {stop_3_km} km van huis{stop_3_compass}",
-          "stop_4": "{stop_4_name} · 📍 TPC {stop_4_tpc} · {stop_4_km} km van huis{stop_4_compass}",
-          "stop_5": "{stop_5_name} · 📍 TPC {stop_5_tpc} · {stop_5_km} km van huis{stop_5_compass}",
-          "stop_6": "{stop_6_name} · 📍 TPC {stop_6_tpc} · {stop_6_km} km van huis{stop_6_compass}",
-          "stop_7": "{stop_7_name} · 📍 TPC {stop_7_tpc} · {stop_7_km} km van huis{stop_7_compass}",
-          "stop_8": "{stop_8_name} · 📍 TPC {stop_8_tpc} · {stop_8_km} km van huis{stop_8_compass}",
-          "stop_9": "{stop_9_name} · 📍 TPC {stop_9_tpc} · {stop_9_km} km van huis{stop_9_compass}",
-          "stop_10": "{stop_10_name} · 📍 TPC {stop_10_tpc} · {stop_10_km} km van huis{stop_10_compass}",
-          "stop_11": "{stop_11_name} · 📍 TPC {stop_11_tpc} · {stop_11_km} km van huis{stop_11_compass}",
-          "stop_12": "{stop_12_name} · 📍 TPC {stop_12_tpc} · {stop_12_km} km van huis{stop_12_compass}",
-          "stop_13": "{stop_13_name} · 📍 TPC {stop_13_tpc} · {stop_13_km} km van huis{stop_13_compass}",
-          "stop_14": "{stop_14_name} · 📍 TPC {stop_14_tpc} · {stop_14_km} km van huis{stop_14_compass}",
-          "stop_15": "{stop_15_name} · 📍 TPC {stop_15_tpc} · {stop_15_km} km van huis{stop_15_compass}",
-          "stop_16": "{stop_16_name} · 📍 TPC {stop_16_tpc} · {stop_16_km} km van huis{stop_16_compass}",
-          "stop_17": "{stop_17_name} · 📍 TPC {stop_17_tpc} · {stop_17_km} km van huis{stop_17_compass}",
-          "stop_18": "{stop_18_name} · 📍 TPC {stop_18_tpc} · {stop_18_km} km van huis{stop_18_compass}",
-          "stop_19": "{stop_19_name} · 📍 TPC {stop_19_tpc} · {stop_19_km} km van huis{stop_19_compass}",
-          "stop_20": "{stop_20_name} · 📍 TPC {stop_20_tpc} · {stop_20_km} km van huis{stop_20_compass}",
-          "stop_21": "{stop_21_name} · 📍 TPC {stop_21_tpc} · {stop_21_km} km van huis{stop_21_compass}",
-          "stop_22": "{stop_22_name} · 📍 TPC {stop_22_tpc} · {stop_22_km} km van huis{stop_22_compass}",
-          "stop_23": "{stop_23_name} · 📍 TPC {stop_23_tpc} · {stop_23_km} km van huis{stop_23_compass}",
-          "stop_24": "{stop_24_name} · 📍 TPC {stop_24_tpc} · {stop_24_km} km van huis{stop_24_compass}",
-          "stop_25": "{stop_25_name} · 📍 TPC {stop_25_tpc} · {stop_25_km} km van huis{stop_25_compass}"
-        },
-        "data_description": {
-          "stop_1": "Huidige vertrektijden OVapi:\n\n{stop_1_rows}",
-          "stop_2": "Huidige vertrektijden OVapi:\n\n{stop_2_rows}",
-          "stop_3": "Huidige vertrektijden OVapi:\n\n{stop_3_rows}",
-          "stop_4": "Huidige vertrektijden OVapi:\n\n{stop_4_rows}",
-          "stop_5": "Huidige vertrektijden OVapi:\n\n{stop_5_rows}",
-          "stop_6": "Huidige vertrektijden OVapi:\n\n{stop_6_rows}",
-          "stop_7": "Huidige vertrektijden OVapi:\n\n{stop_7_rows}",
-          "stop_8": "Huidige vertrektijden OVapi:\n\n{stop_8_rows}",
-          "stop_9": "Huidige vertrektijden OVapi:\n\n{stop_9_rows}",
-          "stop_10": "Huidige vertrektijden OVapi:\n\n{stop_10_rows}",
-          "stop_11": "Huidige vertrektijden OVapi:\n\n{stop_11_rows}",
-          "stop_12": "Huidige vertrektijden OVapi:\n\n{stop_12_rows}",
-          "stop_13": "Huidige vertrektijden OVapi:\n\n{stop_13_rows}",
-          "stop_14": "Huidige vertrektijden OVapi:\n\n{stop_14_rows}",
-          "stop_15": "Huidige vertrektijden OVapi:\n\n{stop_15_rows}",
-          "stop_16": "Huidige vertrektijden OVapi:\n\n{stop_16_rows}",
-          "stop_17": "Huidige vertrektijden OVapi:\n\n{stop_17_rows}",
-          "stop_18": "Huidige vertrektijden OVapi:\n\n{stop_18_rows}",
-          "stop_19": "Huidige vertrektijden OVapi:\n\n{stop_19_rows}",
-          "stop_20": "Huidige vertrektijden OVapi:\n\n{stop_20_rows}",
-          "stop_21": "Huidige vertrektijden OVapi:\n\n{stop_21_rows}",
-          "stop_22": "Huidige vertrektijden OVapi:\n\n{stop_22_rows}",
-          "stop_23": "Huidige vertrektijden OVapi:\n\n{stop_23_rows}",
-          "stop_24": "Huidige vertrektijden OVapi:\n\n{stop_24_rows}",
-          "stop_25": "Huidige vertrektijden OVapi:\n\n{stop_25_rows}"
-        }
-      },
-      "stop_details": {
-        "title": "Halte instellen",
-        "description": "{progress}\n\nEerstvolgende bussen in deze richting: {direction}\n\nVink de lijnen aan die je wilt zien. De lijst toont de lijnen die nu in deze richting rijden (volgens OVapi); niets aanvinken = alle lijnen, ook lijnen die later verschijnen. Ontbreekt een lijn (bijv. 's nachts), vul hem dan hieronder in.",
-        "data": {
-          "name": "Naam",
-          "lines": "Lijnen tonen (leeg = alle lijnen)",
-          "extra_lines": "Andere lijnen (handmatig, optioneel)",
-          "destinations": "Alleen bestemmingen met… (kommagescheiden, leeg = alle)",
-          "profile": "Hoe gebruik je deze halte?",
-          "area": "Ruimte"
-        },
-        "data_description": {
-          "destinations": "Bijv. Station, Noord: toont alleen vertrekken waarvan de bestemming een van deze woorden bevat.",
-          "profile": "Zet in één keer de vernieuwingsinstellingen van deze halte. Elke instelling blijft daarna aan te passen op het apparaat van de halte.",
-          "area": "Ruimte of gebied van het apparaat van de halte, bijvoorbeeld voor Assist ('wanneer gaat de bus in de gang?') en dashboards."
-        }
-      },
-      "manual": {
-        "title": "TPC-codes invoeren",
-        "description": "Voer één of meer OVapi timing-pointcodes in, gescheiden door komma's (bijv. 12345678). Daarna kies je naam en lijnen.",
-        "data": {
-          "tpc_codes": "TPC-code(s)"
-        }
-      },
-      "init": {
-        "title": "Bushaltes beheren",
-        "menu_options": {
-          "search": "Haltes zoeken in een zone op de kaart",
-          "manual": "Halte toevoegen via TPC-code",
-          "edit_stop": "Halte bewerken",
-          "remove_stops": "Haltes verwijderen",
-          "settings": "Instellingen"
-        }
-      },
-      "edit_stop": {
-        "title": "Welke halte?",
-        "data": {
-          "stop": "Halte"
-        }
-      },
-      "edit_details": {
-        "title": "Halte bewerken",
-        "data": {
-          "name": "Naam",
-          "tpc_codes": "TPC-code(s)",
-          "lines": "Lijnen tonen (leeg = alle lijnen)",
-          "extra_lines": "Andere lijnen (handmatig, optioneel)",
-          "destinations": "Alleen bestemmingen met… (kommagescheiden, leeg = alle)",
-          "marker": "Positie van de marker op de kaart",
-          "marker_reset": "Marker terugzetten naar de oorspronkelijke positie",
-          "profile": "Hoe gebruik je deze halte?",
-          "area": "Ruimte"
-        },
-        "data_description": {
-          "destinations": "Bijv. Station, Noord: toont alleen vertrekken waarvan de bestemming een van deze woorden bevat.",
-          "marker": "Sleep de pin om alleen de marker op de HA-kaart te verschuiven. Afstanden en zones blijven de echte haltepositie gebruiken.",
-          "marker_reset": "Vink aan en verstuur om de verschoven marker te resetten.",
-          "profile": "Kies een profiel om de vernieuwingsinstellingen van deze halte opnieuw te zetten (de zone-radius blijft). 'Houden' verandert niets.",
-          "area": "Ruimte of gebied van het apparaat van de halte, bijvoorbeeld voor Assist ('wanneer gaat de bus in de gang?') en dashboards."
-        }
-      },
-      "remove_stops": {
-        "title": "Haltes verwijderen",
-        "data": {
-          "remove": "Verwijder haltes"
-        }
-      },
-      "settings": {
-        "title": "Instellingen",
-        "description": "Maximaal aantal vertrekken in het attribuut. Gevolgde personen bepalen wie de 'Personen nabij'-sensoren en 'Vernieuwen als in zone' activeren.",
-        "data": {
-          "persons": "Gevolgde personen of apparaten (leeg = alle personen)",
-          "map_logo": "Logo op de HA-kaart gebruiken (uit = gewoon bus-icoon)",
-          "stale_hours": "Na hoeveel uur zijn busgegevens verouderd?",
-          "line_sensors": "Per lijn een sensor aanmaken (bijv. Lijn 74)",
-          "workday_entity": "Werkdag-sensor (optioneel)",
-          "zone_cooldown": "Afkoeltijd tussen bezoeken (minuten)",
-          "minute_updates": "Minuten tot vertrek elke minuut bijwerken",
-          "live_only": "Alleen live vertrektijden tellen als volgende vertrek",
-          "delay_event_minutes": "Vertraging die een 'vertraagd'-gebeurtenis geeft (minuten)"
-        },
-        "data_description": {
-          "zone_cooldown": "Een nieuw bezoek (met een nieuwe vernieuwing bij binnenkomst) begint pas als de zone zo lang leeg was. Meerdere personen delen één bezoek.",
-          "minute_updates": "Uit: de entiteiten worden alleen bijgewerkt bij een verversing of als een bus vertrekt (minder schrijfacties). De getoonde minuten lopen dan niet mee.",
-          "live_only": "Aan: een vertrek zonder rijdend voertuig (status anders dan DRIVING of ARRIVED, dus alleen dienstregeling) wordt niet gebruikt voor de status van de halte, het volgende vertrek en de lijnsensoren; die tonen dan Onbekend of Geen bussen. De lijsten in de attributen bevatten nog steeds alles, met per vertrek een `live`-vlag.",
-          "delay_event_minutes": "De entiteit *Vertrekgebeurtenissen* geeft `delayed` als een bus zoveel minuten extra vertraging krijgt (en opnieuw bij elke volgende stap van die grootte). Daarnaast `cancelled` en `live`.",
-          "workday_entity": "Met een werkdag-sensor (Workday-integratie) slaan de spitsschema's (elke 30 min 06–09 of 16–19, elke 5 min in de spits) weekenden en feestdagen over."
+          "persons": "👥 Welke personen wil je volgen?"
         },
         "sections": {
-          "defaults": {
-            "name": "Standaardwaarden voor haltes",
+          "more": {
+            "name": "⚙️ Meer opties",
             "data": {
-              "default_schedule": "Vernieuwingsfrequentie",
-              "default_refresh_when_empty": "Verversen als vertrektijden leeg zijn",
-              "default_radius": "Zone radius",
-              "default_refresh_on_approach": "Vernieuwen als in zone",
-              "default_approach_only": "Alleen vernieuwen bij naderen",
-              "default_zone_interval": "Vernieuwingsfrequentie in zone",
-              "default_zone_stop_after": "Vernieuwen in zone stoppen na",
-              "apply_existing": "Toepassen op bestaande haltes"
+              "radius": "📏 ‘In de buurt’ betekent binnen",
+              "ignore_activities": "🙈 Niet vernieuwen tijdens"
             },
             "data_description": {
-              "default_schedule": "Hoe vaak een halte zichzelf ververst, los van de zone. 'Nooit' = alleen de knop, de zone of je eigen automatisering. 'Elke 5 min' de hele dag is 288 verzoeken per dag per halte: gebruik liever de zone of een spitsschema.",
-              "default_refresh_when_empty": "Ververs één keer als het laatste vertrek van een halte weg is (overdag), ook als er niemand in de buurt is. Uit: de vernieuwingsfrequentie is de grens ('Dagelijks' is één keer per dag, 'Nooit' is nooit).",
-              "default_radius": "Straal rond de halte (meters) waarbinnen een persoon als 'in de zone' telt.",
-              "default_refresh_on_approach": "Ververs zodra een gevolgd persoon de zone binnenkomt. Staat een halte in de thuiszone van Home Assistant, dan staat dit voor die halte uit.",
-              "default_approach_only": "Na de eerste vernieuwing bij binnenkomst alleen verversen als iemand binnen de zone minstens 25 m dichterbij is gekomen (meer bij een onnauwkeurige GPS-positie).",
-              "default_zone_interval": "Hoe vaak er ververst wordt zolang iemand in de zone is. 'Bij binnenkomst' = één keer per bezoek.",
-              "default_zone_stop_after": "Na hoeveel minuten een bezoek niet meer ververst, ook als je in de zone blijft.",
-              "apply_existing": "Zet deze standaardwaarden ook op de haltes die al bestaan (standaard uit)."
-            }
-          },
-          "protection": {
-            "name": "Foutbeveiliging",
-            "data": {
-              "max_errors": "Fouten voordat een halte pauzeert",
-              "api_max_errors": "Fouten voordat alle automatische aanroepen pauzeren",
-              "api_spacing": "Minimale tussenruimte tussen automatische aanroepen"
-            },
-            "data_description": {
-              "max_errors": "Na dit aantal opeenvolgende fouten stopt een halte met automatisch verversen (met een reparatiemelding). De knop Vernieuwen werkt altijd en hervat de halte.",
-              "api_max_errors": "Na dit aantal opeenvolgende fouten (of bij HTTP 429) pauzeren alle automatische aanroepen tijdelijk; de laatste gegevens blijven zichtbaar.",
-              "api_spacing": "Seconden tussen automatische OVapi-aanroepen, ook bij gelijke vernieuwingsfrequenties. Handmatig vernieuwen wacht nooit."
+              "ignore_activities": "Werkt alleen als de telefoon van die persoon de activiteit doorgeeft (companion-app). Leeg = altijd vernieuwen."
             }
           }
         }
       },
-      "extra_options": {
-        "title": "Extra opties",
-        "description": "Laatste instellingen voor de gekozen haltes.",
+      "download": {
+        "title": "Haltebestand ophalen"
+      },
+      "find": {
+        "title": "Haltes zoeken"
+      },
+      "search": {
+        "title": "Halte toevoegen",
+        "description": "{stepper}\n\n{intro}",
         "data": {
-          "direction_in_name": "Richting in de apparaatnaam opnemen (to …)",
-          "stale_hours": "Na hoeveel uur zijn busgegevens verouderd?",
-          "refresh_ndov": "NDOV data {ndov_days} dagen oud (bestand van {ndov_date}) opnieuw downloaden"
+          "query": "🔍 Adres, haltenaam of TPC-code",
+          "radius": "🔭 Nogmaals zoeken binnen"
+        },
+        "sections": {
+          "map": {
+            "name": "🗺️ Selecteren via kaart-modus",
+            "description": "Verplaats de pin naar waar je wilt zoeken. De cirkel is de zoekafstand: sleep de rand om hem te wijzigen.",
+            "data": {
+              "location": "Zoekgebied"
+            }
+          },
+          "more": {
+            "name": "⚙️ Meer opties",
+            "data": {
+              "modes": "Vervoer",
+              "refresh_ndov": "🔄 Haltebestand opnieuw ophalen ({ndov_days} dagen oud)"
+            }
+          }
+        },
+        "submit": "Zoeken"
+      },
+      "which_stop": {
+        "title": "Welke halte?",
+        "description": "{stepper}\n\n🔍 {count} haltes gevonden voor ‘{query}’.",
+        "data": {
+          "stop": "Halte"
+        }
+      },
+      "select_stop": {
+        "title": "Kies je haltes",
+        "description": "{stepper}\n\n{intro}{notices}",
+        "data": {
+          "stops": "Haltes"
+        },
+        "sections": {
+          "hidden": {
+            "name": "Niet getoond ({hidden_count})",
+            "description": "{hidden}"
+          }
+        }
+      },
+      "refresh": {
+        "title": "Waarvoor gebruik je deze halte?",
+        "description": "{stepper}\n\n{intro}",
+        "data": {
+          "use": "🚏 Type halte (gebruik)"
         },
         "data_description": {
-          "direction_in_name": "Standaard aan. Uit: alleen de haltenaam (bijvoorbeeld Voorbeeldstad, Markt); aan: Voorbeeldstad, Markt to Station.",
-          "stale_hours": "Standaard 12 uur. Daarna tonen de haltes 'Data vernieuwen' en een halte met vraagteken. Later te wijzigen via Configureren → Instellingen.",
-          "refresh_ndov": "Selecteer deze optie als je de nieuwe of gewijzigde halte niet in de lijst hebt staan. De configuratie begint dan opnieuw met downloaden."
+          "use": "Kies een modus voor de vernieuwingsfrequentie van de vertrektijden."
+        },
+        "submit": "Volgende",
+        "sections": {
+          "more": {
+            "name": "⚙️ Meer opties",
+            "data": {
+              "follow": "Zone-nadering gebruiken voor actuelere vertrektijden",
+              "persons": "👥 Personen"
+            },
+            "data_description": {
+              "follow": "{following}"
+            }
+          }
         }
+      },
+      "edit_stop": {
+        "title": "Welke halte?",
+        "description": "{stepper}",
+        "data": {
+          "stop": "Halte"
+        },
+        "sections": {
+          "place_1": {
+            "name": "{place_1}",
+            "data": {
+              "stop": "Halte"
+            }
+          },
+          "place_2": {
+            "name": "{place_2}",
+            "data": {
+              "stop": "Halte"
+            }
+          },
+          "place_3": {
+            "name": "{place_3}",
+            "data": {
+              "stop": "Halte"
+            }
+          },
+          "place_4": {
+            "name": "{place_4}",
+            "data": {
+              "stop": "Halte"
+            }
+          },
+          "place_5": {
+            "name": "{place_5}",
+            "data": {
+              "stop": "Halte"
+            }
+          },
+          "place_6": {
+            "name": "{place_6}",
+            "data": {
+              "stop": "Halte"
+            }
+          },
+          "place_7": {
+            "name": "{place_7}",
+            "data": {
+              "stop": "Halte"
+            }
+          },
+          "place_8": {
+            "name": "{place_8}",
+            "data": {
+              "stop": "Halte"
+            }
+          },
+          "place_9": {
+            "name": "{place_9}",
+            "data": {
+              "stop": "Halte"
+            }
+          },
+          "place_10": {
+            "name": "{place_10}",
+            "data": {
+              "stop": "Halte"
+            }
+          },
+          "place_11": {
+            "name": "{place_11}",
+            "data": {
+              "stop": "Halte"
+            }
+          },
+          "place_12": {
+            "name": "{place_12}",
+            "data": {
+              "stop": "Halte"
+            }
+          }
+        }
+      },
+      "edit_details": {
+        "title": "Halte bewerken",
+        "description": "{stepper}",
+        "data": {
+          "name": "🏷️ Naam",
+          "lines": "🚌 Selecteer specifieke dienstregelingen ({lines_count})",
+          "use": "🚏 Type halte (gebruik)"
+        },
+        "data_description": {
+          "use": "Kies een modus voor de vernieuwingsfrequentie van de vertrektijden."
+        },
+        "sections": {
+          "more": {
+            "name": "⚙️ Meer opties",
+            "data": {
+              "follow": "Zone-nadering gebruiken voor actuelere vertrektijden",
+              "persons": "👥 Personen",
+              "destinations": "🏁 Alleen bestemmingen met"
+            },
+            "data_description": {
+              "follow": "{following}",
+              "destinations": "Bijvoorbeeld: Station, Noord. Leeg = alle bestemmingen."
+            }
+          }
+        },
+        "submit": "Opslaan"
+      },
+      "custom": {
+        "title": "Zelf instellen",
+        "description": "{stepper}",
+        "data": {
+          "schedule": "⏰ Vast schema",
+          "empty": "📭 Vernieuwen als er geen vertrektijden meer zijn"
+        },
+        "data_description": {
+          "schedule": "Ook als er niemand in de buurt is."
+        },
+        "sections": {
+          "zone": {
+            "name": "🚶 In de buurt van de halte",
+            "data": {
+              "zone": "Vernieuwen als er iemand in de buurt is",
+              "approach": "Alleen als iemand dichterbij komt",
+              "interval": "Hoe vaak",
+              "stop_after": "Stoppen na"
+            }
+          }
+        },
+        "submit": "Volgende"
+      },
+      "not_in_use": {
+        "title": "Halte niet in gebruik?",
+        "description": "{stepper}\n\n{warning}",
+        "data": {
+          "next": "Wat wil je doen?"
+        },
+        "submit": "Volgende"
       }
     },
     "error": {
-      "address_not_found": "Adres niet gevonden door PDOK.",
-      "cannot_connect": "Verbinding mislukt (PDOK of OVapi). Zie het logboek.",
-      "tpc_not_found": "OVapi kent deze TPC-code niet. Controleer de code; je kunt hem testen via v0.ovapi.nl/tpc/ gevolgd door de code.",
-      "invalid_tpc": "Geen geldige TPC-code gevonden (maximaal 20 codes).",
-      "no_selection": "Kies minstens één richting.",
-      "place_not_found": "Plaats of adres niet gevonden bij PDOK."
-    },
-    "abort": {
-      "no_stops": "Geen haltes gevonden binnen deze radius.",
-      "already_configured": "Deze halte is al toegevoegd.",
-      "no_stops_configured": "Er zijn nog geen haltes ingesteld.",
-      "chb_failed": "De haltes konden niet worden opgezocht (haltebestand van NDOV Loket niet beschikbaar). Probeer het later opnieuw of voeg een halte toe via 'TPC-codes invoeren'."
+      "place_not_found": "Niets gevonden voor ‘{query}’. Controleer de plaats en de spelling, of kies hieronder via de kaart.",
+      "no_stops": "Geen nieuwe halte gevonden binnen {radius} m. Zoek hieronder nog eens binnen een grotere afstand, of kies via de kaart.",
+      "no_stops_max": "Geen nieuwe halte gevonden binnen {radius} m, de grootste zoekafstand. Probeer een ander adres of kies via de kaart.",
+      "cannot_connect": "Zoeken lukt nu niet: een van de diensten reageert niet. Probeer het straks nog eens.",
+      "chb_failed": "Het haltebestand kon niet worden opgehaald. Probeer het later opnieuw, of typ een TPC-code.",
+      "tpc_not_found": "OVapi kent deze TPC-code niet.",
+      "invalid_tpc": "Dit is geen geldige TPC-code. Je kunt maximaal 20 codes invullen.",
+      "already_added": "Deze halte heb je al toegevoegd.",
+      "no_selection": "Kies minstens één halte.",
+      "nothing_selected": "Vink aan welke haltes je wilt verwijderen.",
+      "one_stop": "Je hebt in meerdere plaatsen een halte gekozen. Kies er één.",
+      "choose_stop": "Kies een halte."
     },
     "progress": {
-      "download": "Het haltebestand van NDOV Loket wordt gedownload (±13 MB). Dit gebeurt alleen de eerste keer en daarna eens in de 14 dagen; de voortgang staat in procenten in de cirkel.",
-      "unpack": "Het haltebestand wordt uitgepakt (±300 MB XML, gestreamd) en omgezet naar een compacte index. Dit kan op een Raspberry Pi enkele minuten duren; de voortgang staat in procenten in de cirkel.",
-      "load_stops": "De bushaltes in je zone worden opgezocht en live bij OVapi gecontroleerd."
+      "download": "Bezig met downloaden.\nHet bestand bevat de gegevens van alle haltes in Nederland.",
+      "find": "De haltes in de buurt worden live gecontroleerd."
+    },
+    "abort": {
+      "already_configured": "Er is al een configuratie. Voeg haltes toe via Configureren.",
+      "single_instance_allowed": "Er is al een configuratie. Voeg haltes toe via Configureren.",
+      "no_stops_configured": "Er zijn nog geen haltes ingesteld.",
+      "stop_saved": "{heading}\n\n{stepper}{success}\n\n{summary}"
+    },
+    "create_entry": {
+      "default": "{stepper}\n\n{heading}\n\n{success}\n\n{summary}\n\nKies de entiteitsnaam. Daarmee wordt de halte vastgelegd."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "OV-vertrektijden",
+        "description": "{stepper}",
+        "menu_options": {
+          "search": "➕ Halte toevoegen",
+          "edit_stop": "✏️ Halte bewerken",
+          "marker": "🗺️ Marker verplaatsen",
+          "remove_stops": "🗑️ Haltes verwijderen",
+          "settings": "⚙️ Instellingen"
+        },
+        "menu_option_descriptions": {
+          "search": "Gebruik adres, haltenaam, TPC-code of via een kaart selecteren.",
+          "edit_stop": "Naam, actieve lijnen en andere instellingen.",
+          "marker": "Wijzig de GPS-coördinaten, pas weergave op de kaart aan.",
+          "remove_stops": "Meerdere tegelijk of één specifieke halte verwijderen.",
+          "settings": "Zone-nadering, reisdagen, weergave en foutbeveiliging aanpassen."
+        }
+      },
+      "marker": {
+        "title": "Marker verplaatsen",
+        "description": "{stepper}{name}",
+        "data": {
+          "marker": "Plek op de kaart",
+          "marker_reset": "↩️ Marker resetten, terugzetten op originele coördinaten."
+        },
+        "submit": "Opslaan"
+      },
+      "remove_stops": {
+        "title": "Haltes verwijderen",
+        "description": "{stepper}⚠️ Het apparaat en de entiteiten van een halte verdwijnen ook.",
+        "data": {
+          "remove": "Haltes"
+        },
+        "submit": "Verwijderen",
+        "sections": {
+          "place_1": {
+            "name": "{place_1}",
+            "data": {
+              "remove": "Haltes"
+            }
+          },
+          "place_2": {
+            "name": "{place_2}",
+            "data": {
+              "remove": "Haltes"
+            }
+          },
+          "place_3": {
+            "name": "{place_3}",
+            "data": {
+              "remove": "Haltes"
+            }
+          },
+          "place_4": {
+            "name": "{place_4}",
+            "data": {
+              "remove": "Haltes"
+            }
+          },
+          "place_5": {
+            "name": "{place_5}",
+            "data": {
+              "remove": "Haltes"
+            }
+          },
+          "place_6": {
+            "name": "{place_6}",
+            "data": {
+              "remove": "Haltes"
+            }
+          },
+          "place_7": {
+            "name": "{place_7}",
+            "data": {
+              "remove": "Haltes"
+            }
+          },
+          "place_8": {
+            "name": "{place_8}",
+            "data": {
+              "remove": "Haltes"
+            }
+          },
+          "place_9": {
+            "name": "{place_9}",
+            "data": {
+              "remove": "Haltes"
+            }
+          },
+          "place_10": {
+            "name": "{place_10}",
+            "data": {
+              "remove": "Haltes"
+            }
+          },
+          "place_11": {
+            "name": "{place_11}",
+            "data": {
+              "remove": "Haltes"
+            }
+          },
+          "place_12": {
+            "name": "{place_12}",
+            "data": {
+              "remove": "Haltes"
+            }
+          }
+        }
+      },
+      "settings": {
+        "title": "Instellingen",
+        "description": "{stepper}",
+        "sections": {
+          "follow": {
+            "name": "🚶 Zone-nadering (locatiegegevens gebruiken)",
+            "data": {
+              "persons": "👥 Welke personen wil je volgen?",
+              "ignore_activities": "🙈 Niet vernieuwen tijdens"
+            },
+            "data_description": {
+              "persons": "Geldt voor elke halte zonder eigen keuze.",
+              "ignore_activities": "Werkt alleen als de telefoon van die persoon de activiteit doorgeeft (companion-app). Leeg = altijd vernieuwen."
+            }
+          },
+          "presence": {
+            "name": "📏 Zone",
+            "data": {
+              "radius": "📏 ‘In de buurt’ betekent binnen",
+              "zone_cooldown": "Wachttijd tussen bezoeken"
+            },
+            "data_description": {
+              "radius": "Haltes met een eigen radius behouden die.",
+              "zone_cooldown": "Een nieuw bezoek begint pas als er zo lang niemand in de buurt was."
+            }
+          },
+          "workdays": {
+            "name": "📅 Reisdag-sensor (optioneel)",
+            "data": {
+              "workday_entity": "Staat deze sensor uit, dan vernieuwen we de vertrektijden niet meer in de spits. Bijvoorbeeld een agenda of werkdagsensor."
+            }
+          },
+          "display": {
+            "name": "📊 Weergave en meldingen",
+            "data": {
+              "stale_hours": "Gegevens verouderd na",
+              "delay_event_minutes": "Vertraging melden vanaf",
+              "minute_updates": "Minuten tot vertrek elke minuut bijwerken",
+              "live_only": "Live vertrektijden gaan voor",
+              "line_sensors": "Sensor per lijn",
+              "map_logo": "Logo op de kaart"
+            },
+            "data_description": {
+              "delay_event_minutes": "De entiteit Vertrekgebeurtenissen meldt het als een bus zoveel extra vertraging krijgt.",
+              "live_only": "Is er een live vertrektijd, dan telt een eerdere tijd zonder rijdende bus niet. Zonder live tijden geldt de dienstregeling."
+            }
+          },
+          "protection": {
+            "name": "🛡️ Foutbeveiliging",
+            "data": {
+              "max_errors": "Fouten voordat een halte pauzeert",
+              "api_max_errors": "Fouten voordat alles pauzeert",
+              "api_spacing": "Tijd tussen automatische aanroepen"
+            }
+          }
+        },
+        "submit": "Opslaan"
+      },
+      "download": {
+        "title": "Haltebestand ophalen"
+      },
+      "find": {
+        "title": "Haltes zoeken"
+      },
+      "search": {
+        "title": "Halte toevoegen",
+        "description": "{stepper}\n\n{intro}",
+        "data": {
+          "query": "🔍 Adres, haltenaam of TPC-code",
+          "radius": "🔭 Nogmaals zoeken binnen"
+        },
+        "sections": {
+          "map": {
+            "name": "🗺️ Selecteren via kaart-modus",
+            "description": "Typ hierboven een adres of verplaats de pin: ze volgen elkaar. Sleep de rand van de cirkel voor de zoekafstand.",
+            "data": {
+              "location": "Zoekgebied"
+            }
+          },
+          "more": {
+            "name": "⚙️ Meer opties",
+            "data": {
+              "modes": "Vervoer",
+              "refresh_ndov": "🔄 Haltebestand opnieuw ophalen ({ndov_days} dagen oud)"
+            }
+          }
+        },
+        "submit": "Zoeken"
+      },
+      "which_stop": {
+        "title": "Welke halte?",
+        "description": "{stepper}\n\n🔍 {count} haltes gevonden voor ‘{query}’.",
+        "data": {
+          "stop": "Halte"
+        }
+      },
+      "select_stop": {
+        "title": "Kies je haltes",
+        "description": "{stepper}\n\n{intro}{notices}",
+        "data": {
+          "stops": "Haltes"
+        },
+        "sections": {
+          "hidden": {
+            "name": "Niet getoond ({hidden_count})",
+            "description": "{hidden}"
+          }
+        }
+      },
+      "refresh": {
+        "title": "Waarvoor gebruik je deze halte?",
+        "description": "{stepper}\n\n{intro}",
+        "data": {
+          "use": "🚏 Type halte (gebruik)"
+        },
+        "data_description": {
+          "use": "Kies een modus voor de vernieuwingsfrequentie van de vertrektijden."
+        },
+        "submit": "Volgende",
+        "sections": {
+          "more": {
+            "name": "⚙️ Meer opties",
+            "data": {
+              "follow": "Zone-nadering gebruiken voor actuelere vertrektijden",
+              "persons": "👥 Personen"
+            },
+            "data_description": {
+              "follow": "{following}"
+            }
+          }
+        }
+      },
+      "edit_stop": {
+        "title": "Welke halte?",
+        "description": "{stepper}",
+        "data": {
+          "stop": "Halte"
+        },
+        "sections": {
+          "place_1": {
+            "name": "{place_1}",
+            "data": {
+              "stop": "Halte"
+            }
+          },
+          "place_2": {
+            "name": "{place_2}",
+            "data": {
+              "stop": "Halte"
+            }
+          },
+          "place_3": {
+            "name": "{place_3}",
+            "data": {
+              "stop": "Halte"
+            }
+          },
+          "place_4": {
+            "name": "{place_4}",
+            "data": {
+              "stop": "Halte"
+            }
+          },
+          "place_5": {
+            "name": "{place_5}",
+            "data": {
+              "stop": "Halte"
+            }
+          },
+          "place_6": {
+            "name": "{place_6}",
+            "data": {
+              "stop": "Halte"
+            }
+          },
+          "place_7": {
+            "name": "{place_7}",
+            "data": {
+              "stop": "Halte"
+            }
+          },
+          "place_8": {
+            "name": "{place_8}",
+            "data": {
+              "stop": "Halte"
+            }
+          },
+          "place_9": {
+            "name": "{place_9}",
+            "data": {
+              "stop": "Halte"
+            }
+          },
+          "place_10": {
+            "name": "{place_10}",
+            "data": {
+              "stop": "Halte"
+            }
+          },
+          "place_11": {
+            "name": "{place_11}",
+            "data": {
+              "stop": "Halte"
+            }
+          },
+          "place_12": {
+            "name": "{place_12}",
+            "data": {
+              "stop": "Halte"
+            }
+          }
+        }
+      },
+      "edit_details": {
+        "title": "Halte bewerken",
+        "description": "{stepper}",
+        "data": {
+          "name": "🏷️ Naam",
+          "lines": "🚌 Selecteer specifieke dienstregelingen ({lines_count})",
+          "use": "🚏 Type halte (gebruik)"
+        },
+        "data_description": {
+          "use": "Kies een modus voor de vernieuwingsfrequentie van de vertrektijden."
+        },
+        "sections": {
+          "more": {
+            "name": "⚙️ Meer opties",
+            "data": {
+              "follow": "Zone-nadering gebruiken voor actuelere vertrektijden",
+              "persons": "👥 Personen",
+              "destinations": "🏁 Alleen bestemmingen met"
+            },
+            "data_description": {
+              "follow": "{following}",
+              "destinations": "Bijvoorbeeld: Station, Noord. Leeg = alle bestemmingen."
+            }
+          }
+        },
+        "submit": "Opslaan"
+      },
+      "custom": {
+        "title": "Zelf instellen",
+        "description": "{stepper}",
+        "data": {
+          "schedule": "⏰ Vast schema",
+          "empty": "📭 Vernieuwen als er geen vertrektijden meer zijn"
+        },
+        "data_description": {
+          "schedule": "Ook als er niemand in de buurt is."
+        },
+        "sections": {
+          "zone": {
+            "name": "🚶 In de buurt van de halte",
+            "data": {
+              "zone": "Vernieuwen als er iemand in de buurt is",
+              "approach": "Alleen als iemand dichterbij komt",
+              "interval": "Hoe vaak",
+              "stop_after": "Stoppen na"
+            }
+          }
+        },
+        "submit": "Volgende"
+      },
+      "not_in_use": {
+        "title": "Halte niet in gebruik?",
+        "description": "{stepper}\n\n{warning}",
+        "data": {
+          "next": "Wat wil je doen?"
+        },
+        "submit": "Volgende"
+      }
+    },
+    "error": {
+      "place_not_found": "Niets gevonden voor ‘{query}’. Controleer de plaats en de spelling, of kies hieronder via de kaart.",
+      "no_stops": "Geen nieuwe halte gevonden binnen {radius} m. Zoek hieronder nog eens binnen een grotere afstand, of kies via de kaart.",
+      "no_stops_max": "Geen nieuwe halte gevonden binnen {radius} m, de grootste zoekafstand. Probeer een ander adres of kies via de kaart.",
+      "cannot_connect": "Zoeken lukt nu niet: een van de diensten reageert niet. Probeer het straks nog eens.",
+      "chb_failed": "Het haltebestand kon niet worden opgehaald. Probeer het later opnieuw, of typ een TPC-code.",
+      "tpc_not_found": "OVapi kent deze TPC-code niet.",
+      "invalid_tpc": "Dit is geen geldige TPC-code. Je kunt maximaal 20 codes invullen.",
+      "already_added": "Deze halte heb je al toegevoegd.",
+      "no_selection": "Kies minstens één halte.",
+      "nothing_selected": "Vink aan welke haltes je wilt verwijderen.",
+      "one_stop": "Je hebt in meerdere plaatsen een halte gekozen. Kies er één.",
+      "choose_stop": "Kies een halte."
+    },
+    "progress": {
+      "download": "Bezig met downloaden.\nHet bestand bevat de gegevens van alle haltes in Nederland.",
+      "find": "De haltes in de buurt worden live gecontroleerd."
+    },
+    "abort": {
+      "no_stops_configured": "Er zijn nog geen haltes ingesteld.",
+      "stops_added": "{stepper}\n\n{heading}\n\n{success}\n\n{summary}",
+      "stop_saved": "{heading}\n\n{stepper}{success}\n\n{summary}",
+      "marker_saved": "{heading}\n\n{stepper}{success}",
+      "stops_removed": "{stepper}{success}\n\n{summary}",
+      "settings_saved": "{stepper}{success}\n\n{summary}"
     }
   },
   "entity": {
@@ -431,19 +681,19 @@
         "name": "Vertrektijden"
       },
       "last_update": {
-        "name": "Bijgewerkt"
+        "name": "Vertrekken bijgewerkt"
       },
       "distance_m": {
         "name": "Afstand tot huis"
       },
       "stop_code": {
-        "name": "NDOV haltecode (quay)"
+        "name": "Haltecode NDOV"
       },
       "tpc_code": {
-        "name": "OVapi timing-pointcode"
+        "name": "Haltecode OVapi"
       },
       "fetched_departures": {
-        "name": "Opgehaalde vertrektijden"
+        "name": "Vertrekken opgehaald"
       },
       "lines": {
         "name": "Lijnen"
@@ -463,8 +713,11 @@
       "line": {
         "name": "Lijn {line}"
       },
-      "leave_home": {
-        "name": "Vertrek van huis"
+      "schedule": {
+        "name": "Dienstregeling"
+      },
+      "departures_remaining_today": {
+        "name": "Vertrekken resterend"
       }
     },
     "button": {
@@ -481,9 +734,11 @@
         "state": {
           "never": "Nooit",
           "daily": "Dagelijks (06:00)",
-          "hourly": "Ieder uur",
+          "hourly": "Elk uur",
           "every_30_min_06_09": "Elke 30 min (06–09 uur)",
           "every_30_min_16_19": "Elke 30 min (16–19 uur)",
+          "every_30_min_rush": "Elke 30 min (06–09 en 16–19 uur)",
+          "hourly_and_30_min_rush": "Elk uur, in de spits elke 30 min",
           "every_5_min": "Elke 5 min",
           "every_5_min_rush": "Elke 5 min (06–09 en 16–19 uur)"
         }
@@ -491,7 +746,7 @@
       "zone_refresh": {
         "name": "Vernieuwingsfrequentie in zone",
         "state": {
-          "on_entry": "Bij binnenkomst (1x)",
+          "on_entry": "Bij binnenkomst (1 keer)",
           "every_2_min": "Elke 2 min",
           "every_5_min": "Elke 5 min",
           "every_10_min": "Elke 10 min",
@@ -511,7 +766,7 @@
     },
     "number": {
       "proximity_radius": {
-        "name": "Zone radius"
+        "name": "Zoneradius"
       },
       "walking_time": {
         "name": "Looptijd vanaf huis"
@@ -519,13 +774,13 @@
     },
     "switch": {
       "refresh_on_approach": {
-        "name": "Vernieuwen als in zone"
+        "name": "Vernieuwen in zone"
       },
       "approach_only": {
         "name": "Alleen vernieuwen bij naderen"
       },
       "refresh_when_empty": {
-        "name": "Verversen als vertrektijden leeg zijn"
+        "name": "Vernieuwen als er geen vertrektijden zijn"
       }
     },
     "binary_sensor": {
@@ -533,7 +788,11 @@
         "name": "Gepauzeerd"
       },
       "live_departure": {
-        "name": "Live vertrek"
+        "name": "Rijdend voertuig",
+        "state": {
+          "on": "GPS",
+          "off": "Onbekend"
+        }
       }
     },
     "event": {
@@ -542,10 +801,38 @@
         "state_attributes": {
           "event_type": {
             "state": {
-              "cancelled": "Geannuleerd",
+              "cancelled": "Vervallen",
               "delayed": "Vertraagd",
-              "live": "Live"
+              "live": "Live",
+              "none": "Geen"
             }
+          }
+        }
+      },
+      "notifications": {
+        "name": "Meldingen",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "new": "Nieuwe melding",
+              "ended": "Melding verlopen",
+              "none": "Geen"
+            }
+          },
+          "message": {
+            "name": "Melding"
+          },
+          "from": {
+            "name": "Geldig vanaf"
+          },
+          "until": {
+            "name": "Geldig tot"
+          },
+          "count": {
+            "name": "Aantal meldingen"
+          },
+          "other_messages": {
+            "name": "Andere meldingen"
           }
         }
       }
@@ -582,23 +869,23 @@
   "issues": {
     "ndov_outdated": {
       "title": "Haltebestand van NDOV Loket is verouderd",
-      "description": "Het haltebestand is {days} dagen oud (grens: {limit} dagen). Nieuwe of gewijzigde haltes ontbreken mogelijk. Open Configureren → Haltes zoeken en vink *opnieuw downloaden* aan om het te verversen."
+      "description": "Het haltebestand is {days} dagen oud (grens: {limit} dagen). Nieuwe of gewijzigde haltes ontbreken mogelijk. Open Configureren → Halte toevoegen → Meer opties en vink *Haltebestand opnieuw ophalen* aan om het te vernieuwen."
     },
     "stop_paused": {
       "title": "Halte {name} is gepauzeerd",
-      "description": "Na {errors} opeenvolgende fouten ververst deze halte niet meer automatisch. Druk op de knop *Vernieuwen* van de halte (of gebruik de actie *Halte vernieuwen*) om het opnieuw te proberen; bij succes wordt de halte hervat."
+      "description": "Na {errors} opeenvolgende fouten vernieuwt deze halte niet meer automatisch. Om 06:00, 12:00 en 18:00 uur probeert de halte het vanzelf opnieuw. Eerder kan ook: druk op de knop *Vernieuwen* van de halte (of gebruik de actie *Halte vernieuwen*). Lukt het, dan vernieuwt de halte weer automatisch."
     },
     "api_paused": {
       "title": "OVapi is tijdelijk gepauzeerd",
-      "description": "Na {errors} opeenvolgende fouten (of een melding dat er te veel verzoeken waren) worden automatische aanroepen tijdelijk gepauzeerd. De laatst bekende vertrektijden blijven zichtbaar. De integratie probeert het vanzelf opnieuw en handmatig vernieuwen werkt, behalve na een melding dat er te veel verzoeken waren: dan wordt er niets naar OVapi gestuurd tot de gevraagde wachttijd voorbij is (hoogstens 30 minuten)."
+      "description": "Na {errors} opeenvolgende fouten (of een melding dat er te veel verzoeken waren) worden automatische aanroepen tijdelijk gepauzeerd. De laatst bekende vertrektijden blijven zichtbaar. De integratie probeert het vanzelf opnieuw. Je kunt ook handmatig vernieuwen, behalve na een melding dat er te veel verzoeken waren: dan wordt er niets naar OVapi gestuurd tot de gevraagde wachttijd voorbij is (hoogstens 30 minuten)."
     },
     "stop_no_departures": {
       "title": "Geen vertrektijden bij halte {name}",
-      "description": "OVapi heeft al {days} dagen geen enkel vertrek teruggegeven voor {name}. De halte is mogelijk opgeheven, verplaatst of hernummerd. Zoek de halte opnieuw onder Configureren → Haltes zoeken en vervang deze."
+      "description": "OVapi geeft al {days} dagen geen enkele vertrektijd door voor {name}. De halte is mogelijk opgeheven, verplaatst of hernummerd. Zoek de halte opnieuw onder Configureren → Halte toevoegen en verwijder de oude."
     },
     "ovapi_tls_failed": {
       "title": "Certificaat van OVapi niet geaccepteerd",
-      "description": "Het certificaat van v0.ovapi.nl kon niet worden gecontroleerd: het komt niet van een vertrouwde uitgever, is verlopen, of is niet uitgegeven voor OVapi (ovapi.nl of 1313.nl). Om je gegevens te beschermen worden via deze verbinding geen vertrektijden opgehaald. Dit moet aan de kant van OVapi worden opgelost; de melding verdwijnt vanzelf bij de eerste vernieuwing die weer lukt. Details staan in de diagnostiek (OVapi bus departures → ⋮ → Diagnostiek downloaden)."
+      "description": "Het certificaat van v0.ovapi.nl kon niet worden gecontroleerd: het komt niet van een vertrouwde uitgever, is verlopen, of is niet uitgegeven voor OVapi (ovapi.nl of 1313.nl). Om je gegevens te beschermen worden via deze verbinding geen vertrektijden opgehaald. Dit moet aan de kant van OVapi worden opgelost; de melding verdwijnt vanzelf bij de eerste vernieuwing die weer lukt. Details staan in de diagnostiek (OV-vertrektijden → ⋮ → Diagnostiek downloaden)."
     }
   },
   "selector": {
@@ -606,16 +893,43 @@
       "options": {
         "never": "Nooit",
         "daily": "Dagelijks (06:00)",
-        "hourly": "Ieder uur",
+        "hourly": "Elk uur",
         "every_30_min_06_09": "Elke 30 min (06–09 uur)",
         "every_30_min_16_19": "Elke 30 min (16–19 uur)",
+        "every_30_min_rush": "Elke 30 min (06–09 en 16–19 uur)",
+        "hourly_and_30_min_rush": "Elk uur, in de spits elke 30 min",
         "every_5_min": "Elke 5 min",
         "every_5_min_rush": "Elke 5 min (06–09 en 16–19 uur)"
       }
     },
+    "mode": {
+      "options": {
+        "bus": "🚌 Bus",
+        "tram": "🚋 Tram",
+        "metro": "🚇 Metro",
+        "boat": "⛴️ Veerboot"
+      }
+    },
+    "activity": {
+      "options": {
+        "in_vehicle": "🚗 In een voertuig",
+        "on_bicycle": "🚲 Fietsen",
+        "walking": "🚶 Lopen",
+        "running": "🏃 Rennen",
+        "still": "🧍 Stilstaan"
+      }
+    },
+    "unit": {
+      "unit_of_measurement": {
+        "m": "m",
+        "min": "min",
+        "h": "uur",
+        "s": "sec"
+      }
+    },
     "zone_refresh": {
       "options": {
-        "on_entry": "Bij binnenkomst (1x)",
+        "on_entry": "Bij binnenkomst (1 keer)",
         "every_2_min": "Elke 2 min",
         "every_5_min": "Elke 5 min",
         "every_10_min": "Elke 10 min",
@@ -630,25 +944,11 @@
         "120_min": "120 min",
         "unlimited": "Onbeperkt"
       }
-    },
-    "profile": {
-      "options": {
-        "keep": "Huidige instellingen houden",
-        "default": "Algemene standaardwaarden (Configureren → Instellingen)",
-        "near_home": "Halte bij huis: verversen als je ernaartoe loopt",
-        "commute_morning": "Woon-werk, ochtend: elke 30 min 06–09 + als je ernaartoe loopt",
-        "commute_evening": "Woon-werk, avond: elke 30 min 16–19 + als je ernaartoe loopt",
-        "board": "Vertrekbord: elk uur en als het bord leeg raakt (06–22)",
-        "occasional": "Af en toe: alleen de knop Vernieuwen of je eigen automatisering"
-      }
     }
   },
   "exceptions": {
-    "stops_without_live_data": {
-      "message": "{count} haltes zonder live gegevens bij OVapi zijn niet getoond."
-    },
     "list_truncated": {
-      "message": "⚠️ **De lijst is afgekapt: de dichtstbijzijnde {shown} van {total} richtingen worden getoond. Verklein de zoekstraal om de rest te zien.**"
+      "message": "⚠️ **De lijst is ingekort: je ziet de dichtstbijzijnde {shown} van de {total} richtingen. Verklein de zoekstraal om de rest te zien.**"
     },
     "unknown": {
       "message": "onbekend"
@@ -662,6 +962,15 @@
     "none": {
       "message": "Geen"
     },
+    "stop_closed": {
+      "message": "Vervallen"
+    },
+    "stop_closed_until": {
+      "message": "Vervallen t/m {date}"
+    },
+    "months": {
+      "message": "jan feb mrt apr mei jun jul aug sep okt nov dec"
+    },
     "line_short": {
       "message": "Lijn {line}"
     },
@@ -669,29 +978,296 @@
       "message": "Lijn {line} om {time}"
     },
     "explain_refresh_on_approach": {
-      "message": "Aan: zodra een gevolgd persoon binnen de zone-radius van deze halte komt, worden de vertrektijden direct vernieuwd (daarna volgens de vernieuwingsfrequentie in zone). Staat de halte in de thuiszone van Home Assistant, dan staat dit standaard uit. Gevolgde personen stel je in via Configureren."
+      "message": "Aan: zodra een gevolgde persoon binnen de zoneradius van deze halte komt, worden de vertrektijden direct vernieuwd (daarna volgens de vernieuwingsfrequentie in zone). Ligt de halte in de thuiszone van Home Assistant, dan staat dit standaard uit. Gevolgde personen stel je in via Configureren."
     },
     "explain_refresh_schedule": {
-      "message": "Hoe vaak deze halte zichzelf ververst, naast de zone en de knop Vernieuwen: {count} keer per dag. 'Nooit' = alleen de knop, de zone of je eigen automatisering."
+      "message": "Hoe vaak deze halte zichzelf vernieuwt, naast de zone en de knop Vernieuwen: {count} keer per dag. ‘Nooit’ = alleen de knop, de zone of je eigen automatisering."
     },
     "explain_refresh_schedule_heavy": {
-      "message": "Dit schema ververst {count} keer per dag. OVapi is een gratis dienst die vraagt de belasting laag te houden: gebruik liever de zone of een spitsschema."
+      "message": "Dit schema vernieuwt {count} keer per dag. OVapi is een gratis dienst die vraagt de belasting laag te houden: gebruik liever de zone of een spitsschema."
     },
     "explain_refresh_when_empty": {
-      "message": "Aan: als het laatste vertrek van deze halte weg is, ververst de halte één keer (tussen {start}:00 en {end}:00). Uit: de vernieuwingsfrequentie is de grens, dus 'Dagelijks' is één keer per dag en 'Nooit' is nooit. Tijdens een zonebezoek ververst een lege halte altijd één keer."
+      "message": "Aan: als er voor deze halte geen vertrektijden meer zijn, wordt er één keer vernieuwd (tussen {start}:00 en {end}:00). Uit: de vernieuwingsfrequentie is de grens, dus ‘Dagelijks’ is één keer per dag en ‘Nooit’ is nooit. Tijdens een zonebezoek wordt een halte zonder vertrektijden altijd één keer vernieuwd."
     },
     "explain_approach_only": {
-      "message": "Aan: de vernieuwingen in de zone (na de eerste bij binnenkomst) gebeuren alleen als iemand binnen de naderzone (de radius, minstens 300 m) minstens {meters} m dichterbij is gekomen sinds de vorige vernieuwing (meer als de GPS-positie onnauwkeuriger is). Bewegen buiten de zone telt nooit mee."
+      "message": "Aan: na de eerste vernieuwing bij binnenkomst wordt er alleen nog vernieuwd als iemand binnen de naderzone (de radius, maar minstens 300 m) ten minste {meters} m dichterbij is gekomen sinds de vorige vernieuwing. Bij een onnauwkeurige GPS-positie moet dat meer zijn. Beweging buiten de naderzone telt nooit mee."
     },
     "no_stop_selected": {
-      "message": "Kies minimaal een halte (apparaat of entiteit) als doel of een zone."
+      "message": "Kies minstens één halte (apparaat of entiteit) als doel, of een zone."
     },
     "unknown_zone": {
       "message": "{zone} is geen zone met een positie."
     },
     "place_corrected": {
-      "message": "✏️ Spelling gecorrigeerd: **{typed}** → **{found}**. Controleer de kaart en verstuur."
+      "message": "✏️ Spelling gecorrigeerd: **{typed}** → **{found}**. Klopt dit? Zoek dan opnieuw."
+    },
+    "flow_search_home": {
+      "message": "Zoeken binnen **{radius} m** van je Home Assistant-adres."
+    },
+    "flow_search_other": {
+      "message": "Halte toevoegen via adres, TPC-code of haltenaam."
+    },
+    "flow_following_nobody": {
+      "message": "Er wordt nu niemand gevolgd. Wie je volgt, kies je bij Instellingen."
+    },
+    "flow_everyone": {
+      "message": "iedereen"
+    },
+    "flow_and": {
+      "message": "en"
+    },
+    "flow_line": {
+      "message": "lijn"
+    },
+    "flow_no_departures": {
+      "message": "nu geen vertrektijden"
+    },
+    "flow_all_lines": {
+      "message": "alle lijnen"
+    },
+    "flow_lines": {
+      "message": "Lijnen"
+    },
+    "flow_refreshing": {
+      "message": "Vernieuwen"
+    },
+    "flow_persons": {
+      "message": "Personen"
+    },
+    "flow_activity": {
+      "message": "Activiteit"
+    },
+    "flow_zone": {
+      "message": "Zone-nadering"
+    },
+    "flow_manual_only": {
+      "message": "Alleen handmatig"
+    },
+    "flow_stop_at": {
+      "message": "Halte {stop}"
+    },
+    "flow_towards": {
+      "message": "richting {destination}"
+    },
+    "flow_stops": {
+      "message": "{count} haltes"
+    },
+    "flow_removed": {
+      "message": "{stops} verwijderd"
+    },
+    "flow_not_during": {
+      "message": "Niet tijdens"
+    },
+    "flow_workdays": {
+      "message": "Reisdag-sensor"
+    },
+    "flow_applies_to": {
+      "message": "Geldig op"
+    },
+    "flow_activity_in_vehicle": {
+      "message": "🚗 In een voertuig"
+    },
+    "flow_activity_on_bicycle": {
+      "message": "🚲 Fietsen"
+    },
+    "flow_activity_walking": {
+      "message": "🚶 Lopen"
+    },
+    "flow_activity_running": {
+      "message": "🏃 Rennen"
+    },
+    "flow_activity_still": {
+      "message": "🧍 Stilstaan"
+    },
+    "flow_one_stop": {
+      "message": "1 halte"
+    },
+    "flow_stop_to": {
+      "message": "{stop} naar {destination}"
+    },
+    "flow_compass_n": {
+      "message": "N"
+    },
+    "flow_compass_ne": {
+      "message": "NO"
+    },
+    "flow_compass_e": {
+      "message": "O"
+    },
+    "flow_compass_se": {
+      "message": "ZO"
+    },
+    "flow_compass_s": {
+      "message": "Z"
+    },
+    "flow_compass_sw": {
+      "message": "ZW"
+    },
+    "flow_compass_w": {
+      "message": "W"
+    },
+    "flow_compass_nw": {
+      "message": "NW"
+    },
+    "flow_still_active": {
+      "message": "Nog {stops} actief"
+    },
+    "flow_none_left": {
+      "message": "Er zijn geen haltes meer ingesteld."
+    },
+    "flow_other_places": {
+      "message": "Overig"
+    },
+    "flow_whole_town": {
+      "message": "**{town}** is een hele plaats. Wijs op de kaart aan waar je zoekt, of zoek rond het midden."
+    },
+    "flow_assigned_bus": {
+      "message": "toegewezen buslijnen"
+    },
+    "flow_assigned_tram": {
+      "message": "toegewezen tramlijnen"
+    },
+    "flow_assigned_metro": {
+      "message": "toegewezen metrolijnen"
+    },
+    "flow_assigned_boat": {
+      "message": "toegewezen veerboten"
+    },
+    "flow_pin": {
+      "message": "Plek op de kaart"
+    },
+    "flow_map_not_found": {
+      "message": "⚠️ Niet gevonden: ‘{query}’"
+    },
+    "flow_map_failed": {
+      "message": "⚠️ Het adres kan nu niet worden opgezocht."
+    },
+    "flow_map_code": {
+      "message": "🔢 Met een TPC-code zoek je één halte. De kaart telt dan niet mee."
+    },
+    "timetable_next": {
+      "message": "{time} (Lijn {line}, dienstregeling)"
+    },
+    "timetable_later": {
+      "message": "{day}-{month} {time} (Lijn {line}, dienstregeling)"
+    },
+    "flow_home": {
+      "message": "Thuis"
+    },
+    "flow_following": {
+      "message": "Specificeer personen waarbij de zone-nadering actief moet worden."
+    },
+    "flow_nobody": {
+      "message": "Deze halte volgt niemand"
+    },
+    "flow_added": {
+      "message": "Toegevoegd."
+    },
+    "flow_follow_in": {
+      "message": "Je volgt nu {stops} in de provincie {province}."
+    },
+    "flow_follow_now": {
+      "message": "Je volgt nu {stops}."
+    },
+    "flow_use": {
+      "message": "Je keuze bepaalt wanneer de vertrektijden worden vernieuwd. Aanpassen kan later altijd."
+    },
+    "flow_use_home": {
+      "message": "🏠 Deze halte ligt in je thuiszone. Bij *Dagelijkse routine* telt daarom alleen de spits; iedereen die thuis is zou anders altijd in de buurt zijn."
+    },
+    "flow_use_mixed": {
+      "message": "Je keuze bepaalt wanneer de vertrektijden worden vernieuwd.\n🏠 Bij haltes in je thuiszone wordt niet gekeken wie er in de buurt is."
+    },
+    "flow_use_label": {
+      "message": "Gebruik"
+    },
+    "flow_when_empty": {
+      "message": "Als er geen vertrektijden meer zijn"
+    },
+    "flow_use_routine": {
+      "message": "📅 Dagelijkse routine"
+    },
+    "flow_use_routine_text": {
+      "message": "Rondom huis, naar werk of school. In de spits wordt iedere 30 min OV-api aangeroepen."
+    },
+    "flow_use_occasional": {
+      "message": "👆 Af en toe"
+    },
+    "flow_use_occasional_text": {
+      "message": "Via een automatisering of met de knop."
+    },
+    "flow_use_board": {
+      "message": "🖥️ Vertrekbord"
+    },
+    "flow_use_board_text": {
+      "message": "Elk uur nieuwe vertrektijden."
+    },
+    "flow_use_custom": {
+      "message": "🔧 Zelf instellen"
+    },
+    "flow_use_custom_text": {
+      "message": "Als tweaker bepaal ik alles zelf."
+    },
+    "flow_choose_stops": {
+      "message": "Kies uit de resultaten de haltes die je wilt opslaan."
+    },
+    "flow_hidden_unknown": {
+      "message": "OVapi geeft voor deze haltes geen actuele vertrektijden. Ze zijn daarom niet te kiezen."
+    },
+    "flow_hidden_failed": {
+      "message": "Deze haltes konden niet worden gecontroleerd, omdat OVapi niet antwoordde. Zoek later opnieuw."
+    },
+    "flow_unused": {
+      "message": "⚠️ lijkt niet in gebruik"
+    },
+    "flow_not_in_use_one": {
+      "message": "Deze halte lijkt niet in gebruik"
+    },
+    "flow_not_in_use_more": {
+      "message": "Deze haltes lijken niet in gebruik"
+    },
+    "flow_not_in_use_text": {
+      "message": "Er staan geen lijnen in de dienstregeling en er zijn geen actuele vertrektijden. Misschien is de halte vervallen of rijdt er tijdelijk niets."
+    },
+    "flow_search_again": {
+      "message": "🔍 Andere halte zoeken"
+    },
+    "flow_search_again_text": {
+      "message": "terug naar het zoekscherm"
+    },
+    "flow_skip_unused": {
+      "message": "➡️ Verder zonder"
+    },
+    "flow_skip_unused_text": {
+      "message": "alleen de andere gekozen haltes toevoegen"
+    },
+    "flow_add_anyway": {
+      "message": "⚠️ Toch toevoegen"
+    },
+    "flow_add_anyway_text": {
+      "message": "er verschijnen pas tijden als er weer iets rijdt"
+    },
+    "flow_saved": {
+      "message": "Opgeslagen"
+    },
+    "flow_saved_text": {
+      "message": "Wijzigingen direct van toepassing."
+    },
+    "flow_zone_radius": {
+      "message": "Zoneradius"
+    },
+    "flow_meters": {
+      "message": "{radius} meter"
+    },
+    "flow_nothing_changed": {
+      "message": "Er is niets gewijzigd."
+    },
+    "flow_on": {
+      "message": "Aan"
+    },
+    "flow_off": {
+      "message": "Uit"
     }
   },
-  "title": "OVapi bussen en halteinformatie"
+  "title": "OV-vertrektijden"
 }

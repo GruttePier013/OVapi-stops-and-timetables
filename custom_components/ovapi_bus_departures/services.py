@@ -100,6 +100,7 @@ def _shape(d: dict[str, Any], stop: str) -> dict[str, Any]:
         "destination": d["destination"],
         "summary": d.get("summary", ""),
         "time": d["time"],
+        "date": d["date"],
         "planned": d["planned"],
         "expected": dt_util.utc_from_timestamp(d["exp"]).isoformat(),
         "minutes_until": d["minutes_until"],

@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the latest release receives fixes. Update through HACS before you report a problem.
+Only the latest release receives fixes. Update through the Home Assistant Marketplace before you report a problem.
 
 ## Reporting a vulnerability
 
@@ -22,7 +22,7 @@ There is no API key: OVapi is open. What needs care:
   whether someone is near a stop. They are never sent anywhere. The diagnostics redact all coordinates,
   addresses and person entities.
 - **The stops you follow.** Their TPC codes are sent to OVapi, and they say where you travel. The connection
-  to OVapi is always verified (see *Privacy and security* in the [README](README.md#privacy-and-security));
+  to OVapi is always verified (see *Privacy and security* in the [documentation](docs/DOCUMENTATION.md#privacy-and-security));
   a certificate that fails the check stops all requests and shows a repair issue.
 - **Places you type** in the stop search are sent to the Dutch PDOK address service, only while you search.
 

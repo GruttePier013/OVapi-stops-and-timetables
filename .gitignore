@@ -18,7 +18,7 @@ htmlcov/
 Thumbs.db
 desktop.ini
 
-# must never be published (see README, Development)
+# must never be published (see docs/DOCUMENTATION.md, Development)
 tests/personal_needles.txt
 
 # Release files made locally (the workflow builds them)

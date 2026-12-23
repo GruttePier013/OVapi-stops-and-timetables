@@ -5,6 +5,7 @@ import asyncio
 import difflib
 import json
 import logging
+import re
 import ssl
 import time
 from collections.abc import Callable
@@ -20,6 +21,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util.ssl import SSL_ALPN_HTTP11, create_client_context
 
 from . import chb, const, tls
+from .alerts import Alerts
 from .const import (
     API_BACKOFF_BASE,
     API_BACKOFF_MAX,
@@ -30,7 +32,9 @@ from .const import (
     MAX_DOWNLOAD_BYTES,
     MAX_FALLBACK_REQUESTS,
     MAX_PARALLEL_REQUESTS,
+    MODES,
     OVAPI_BASE,
+    PDOK_REVERSE_URL,
     PDOK_SUGGEST_URL,
     PDOK_URL,
     PREVIEW_MAX_STOPS,
@@ -50,11 +54,16 @@ from .parser import (
     merged_lines,
     merged_summary,
     parse_passes,
+    sort_lines,
 )
+from .privacy import error_details, error_text
+from .usual_lines import UsualLines
 
 _LOGGER = logging.getLogger(__name__)
 
 Progress = Callable[[float], None]
+ADDRESS_MAX_M = 250  # an address further from the home location than this is not 'my address'
+USUAL_LINES_TIMEOUT = 180  # seconds a search waits for the timetables
 HEADERS = {"User-Agent": USER_AGENT}  # OVapi asks for a User-Agent
 
 
@@ -167,6 +176,11 @@ def _content_length(r: Any) -> int:
     return n or 0
 
 
+def _line_text(usual: dict[str, Any]) -> str:
+    """'74 → Noord', the same as for a live line."""
+    return f"{usual['line']} → {usual['destination']}" if usual["destination"] else str(usual["line"])
+
+
 def scaled(cb: Progress | None, lo: float, hi: float) -> Progress | None:
     """Map 0..1 onto the sub-range lo..hi of the total progress."""
     if cb is None:
@@ -210,6 +224,9 @@ class DutchBusApi:
         self._rate_limited_until = 0.0  # monotonic; set by HTTP 429, blocks every request (not reset by a reload)
         self._was_outage = False
         self._pace_lock = asyncio.Lock()
+        self.headers = HEADERS
+        self.usual = UsualLines(hass, self)  # the lines of a stop according to the timetable
+        self.alerts = Alerts(hass, self)  # the passenger messages of the operators
         self._chb_lock = asyncio.Lock()  # one download/unpack at a time (shared temporary files)
         self._last_call = 0.0
         # called with True/False when the outage state changes (used for the repair issue)
@@ -231,6 +248,11 @@ class DutchBusApi:
     def outage(self) -> bool:
         """True while automatic calls are paused because of repeated API errors or rate limiting."""
         return time.monotonic() < max(self._blocked_until, self._rate_limited_until)
+
+    @property
+    def trouble(self) -> bool:
+        """Something is wrong at OVapi itself or on the way to it: that says nothing about a single stop."""
+        return self.outage or self.consecutive_errors > 0 or self.tls_state == TLS_FAILED
 
     @property
     def blocked(self) -> bool:
@@ -325,7 +347,7 @@ class DutchBusApi:
         if isinstance(result, ClientResponseError) and 400 <= result.status < 500 and result.status != 429:
             if code not in self._rejected:
                 self.stats["rejected_codes"] += 1
-                _LOGGER.warning("OVapi refuses TPC code %s (HTTP %s); automatic refreshes skip it for a while", code, result.status)
+                _LOGGER.warning("OVapi refuses the code of a stop (HTTP %s); automatic refreshes skip it for a while", result.status)
             self._rejected[code] = time.monotonic() + BAD_CODE_QUARANTINE
         elif not isinstance(result, BaseException):
             self._rejected.pop(code, None)
@@ -349,6 +371,28 @@ class DutchBusApi:
             data = await r.json(content_type=None)
         docs = data.get("response", {}).get("docs", []) if isinstance(data, dict) else []
         return [d for d in docs if isinstance(d, dict) and str(d.get("centroide_ll", "")).startswith("POINT(")]
+
+    async def async_address(self, lat: float, lon: float) -> str | None:
+        """The street at a position ('Voorbeeldlaan, Voorbeeldstad'); None abroad or when PDOK does not answer.
+
+        Without the house number: it is often a neighbour's, and searching uses the position itself.
+        """
+        params: dict[str, str | float] = {"lat": lat, "lon": lon, "rows": 1, "type": "adres"}
+        try:
+            async with self.session.get(
+                PDOK_REVERSE_URL, params=params, headers=HEADERS, timeout=ClientTimeout(total=8)
+            ) as r:
+                r.raise_for_status()
+                data = await r.json(content_type=None)
+            found = data["response"]["docs"][0]
+            if float(found.get("afstand") or 0) > ADDRESS_MAX_M:
+                return None
+            name = str(found["weergavenaam"])
+        except Exception as err:  # noqa: BLE001 - only a convenience: the search field then starts with an example
+            _LOGGER.debug("Looking up the home address failed: %s", type(err).__name__)
+            return None
+        name = re.sub(r",\s*\d{4}\s?[A-Z]{2}\s+", ", ", name)
+        return re.sub(r"\s+\d+[A-Za-z]?(?:-\w+)*(?=,)", "", name).strip() or None
 
     async def _pdok_spelling(self, text: str) -> list[str]:
         """Corrected versions of ``text`` according to the PDOK spell checker (best effort, may be empty)."""
@@ -375,14 +419,14 @@ class DutchBusApi:
         try:
             attempts += (await self._pdok_spelling(text))[:2]
         except (ClientError, TimeoutError, ValueError) as err:
-            _LOGGER.debug("PDOK spell checker not available: %s", err)
+            _LOGGER.debug("PDOK spell checker not available: %s", type(err).__name__)
         for query in attempts:
             if query == text:
                 continue
             try:
                 candidates += [(d, query) for d in await self._pdok_free(query)]
             except (ClientError, TimeoutError, ValueError) as err:  # a fuzzy query may be refused; the rest still works
-                _LOGGER.debug("PDOK query %r failed: %s", query, err)
+                _LOGGER.debug("A PDOK query failed: %s", type(err).__name__)
         if not candidates:
             raise AddressNotFound(text)
         doc, query = max(candidates, key=lambda c: (similarity(text, c[0]), c[1] == text))
@@ -461,7 +505,7 @@ class DutchBusApi:
                 if attempt >= retries or not self._transient(err):
                     raise
                 delay = const.RETRY_DELAYS[min(attempt, len(const.RETRY_DELAYS) - 1)]
-                _LOGGER.debug("OVapi request failed (%s), retrying in %s s", err, delay)
+                _LOGGER.debug("OVapi request failed (%s), retrying in %s s", error_text(err), delay)
                 attempt += 1
                 await asyncio.sleep(delay)
 
@@ -532,7 +576,7 @@ class DutchBusApi:
         if rejected:
             if automatic:
                 for c in rejected:
-                    results[c] = OvapiCodeRejected(f"OVapi refused TPC code {c}; skipped for another {self.rejected_codes.get(c, 0)} s")
+                    results[c] = OvapiCodeRejected(f"OVapi refused this code; skipped for another {self.rejected_codes.get(c, 0)} s")
             else:
                 singles = await self.async_fetch_many(rejected)
                 for c, res in singles.items():
@@ -558,7 +602,7 @@ class DutchBusApi:
                     results.update(dict.fromkeys(chunk, err))
                     self._record_failure()
                     continue
-                _LOGGER.debug("Combined request failed (%s), narrowing down the failing code", err)
+                _LOGGER.debug("Combined request failed (%s), narrowing down the failing code", error_text(err))
                 found = await self._split(chunk, err, [MAX_FALLBACK_REQUESTS])
                 results.update(found)
                 if all(isinstance(v, BaseException) for v in found.values()):
@@ -622,7 +666,7 @@ class DutchBusApi:
                 try:
                     payload = await self.async_fetch_tpcs(chunk)
                 except Exception as err:  # noqa: BLE001
-                    _LOGGER.debug("Combined check failed (%s), checking per code", err)
+                    _LOGGER.debug("Combined check failed (%s), checking per code", error_text(err))
                 else:
                     results.update(dict.fromkeys(chunk, payload))
                     continue
@@ -630,7 +674,7 @@ class DutchBusApi:
         out: dict[str, dict[str, Any] | None] = {}
         for code, res in results.items():
             if isinstance(res, BaseException):
-                _LOGGER.debug("Checking TPC %s failed: %s", code, res)
+                _LOGGER.debug("Checking a code failed: %s", error_text(res))
                 out[code] = None
                 continue
             info = describe_tpc(code, res)
@@ -696,26 +740,37 @@ class DutchBusApi:
 
         return await self.hass.async_add_executor_job(read)
 
-    async def _async_chb_urls(self) -> tuple[str, str | None, str]:
-        last: Exception | None = None
-        for base in chb.LISTING_URLS:
-            try:
-                async with self.session.get(base, headers=HEADERS, timeout=ClientTimeout(total=30)) as r:
-                    r.raise_for_status()
-                    html = await r.text()
-                return chb.parse_listing(html, base)
-            except Exception as err:  # noqa: BLE001
-                last = err
-        raise last or ValueError("NDOV Loket not reachable")
+    async def async_page(self, url: str) -> str:
+        """A page with links of NDOV Loket, over a verified connection and without following it to another place."""
+        async with self.session.get(url, headers=HEADERS, timeout=ClientTimeout(total=30), allow_redirects=False) as r:
+            r.raise_for_status()
+            if r.status != 200:
+                raise ValueError("NDOV Loket sent us to another address")
+            return await r.text()
 
-    async def _async_download(self, url: str, dest: Path, progress: Progress | None) -> None:
+    async def _async_chb_urls(self) -> tuple[str, str | None, str]:
+        return chb.parse_listing(await self.async_page(chb.LISTING_URL), chb.LISTING_URL)
+
+    async def async_lookup_table_url(self) -> str:
+        """The stop lookup table (~1 MB): which operators use a quay."""
+        _chb, table, _date = await self._async_chb_urls()
+        if table is None:
+            raise ValueError("NDOV Loket has no stop lookup table")
+        return table
+
+    async def async_download(self, url: str, dest: Path, progress: Progress | None = None) -> None:
+        """Download a file of NDOV Loket; from nowhere else, and never more than MAX_DOWNLOAD_BYTES."""
+        if not chb.same_site(url, chb.NDOV):
+            raise ValueError("This is no file of NDOV Loket")
         job = self.hass.async_add_executor_job
         await job(lambda: dest.parent.mkdir(parents=True, exist_ok=True))
         tmp = dest.with_suffix(".part")
         headers = {**HEADERS, "Accept-Encoding": "identity"}  # Content-Length = echte bytes
         try:
-            async with self.session.get(url, headers=headers, timeout=ClientTimeout(total=1800, sock_read=120)) as r:
+            async with self.session.get(url, headers=headers, timeout=ClientTimeout(total=1800, sock_read=120), allow_redirects=False) as r:
                 r.raise_for_status()
+                if r.status != 200:
+                    raise ValueError("NDOV Loket sent us to another address")
                 total, done = _content_length(r), 0
                 if total > MAX_DOWNLOAD_BYTES:
                     raise ValueError("Download is larger than expected")
@@ -742,12 +797,12 @@ class DutchBusApi:
         async with self._chb_lock:
             chb_url, psa_url, self._source_date = await self._async_chb_urls()
             weight = 0.93 if psa_url else 1.0
-            await self._async_download(chb_url, self.chb_gz, scaled(progress, 0.0, weight))
+            await self.async_download(chb_url, self.chb_gz, scaled(progress, 0.0, weight))
             if psa_url:
                 try:
-                    await self._async_download(psa_url, self.psa_gz, scaled(progress, weight, 1.0))
+                    await self.async_download(psa_url, self.psa_gz, scaled(progress, weight, 1.0))
                 except Exception as err:  # noqa: BLE001
-                    _LOGGER.warning("Stop lookup table not downloaded (%s); only the quay number is tried as TPC", err)
+                    _LOGGER.warning("Stop lookup table not downloaded (%s); only the quay number is tried as TPC", error_text(err))
         if progress:
             progress(1.0)
 
@@ -773,6 +828,19 @@ class DutchBusApi:
         for path in (self.chb_gz, self.psa_gz):
             path.unlink(missing_ok=True)
 
+    async def async_find_stops(
+        self, query: str, lat: float, lon: float, modes: tuple[str, ...] | list[str] = ("bus",)
+    ) -> list[dict[str, Any]]:
+        """Stops with this name in the stop file (see ``chb.find_stops``); none when there is no stop file."""
+        def find() -> list[dict[str, Any]]:
+            try:
+                index = json.loads(self.index_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return []
+            return chb.find_stops(index, query, lat, lon, modes=modes)
+
+        return await self.hass.async_add_executor_job(find)
+
     async def async_quays_near(
         self, lat: float, lon: float, radius: float, modes: tuple[str, ...] | list[str] = ("bus",)
     ) -> list[dict[str, Any]]:
@@ -787,6 +855,19 @@ class DutchBusApi:
 
         return await self.hass.async_add_executor_job(find)
 
+    async def async_towns(self, points: list[tuple[float, float]]) -> list[str]:
+        """The town of each stop position according to the stop file ('' when there is nothing within 250 m)."""
+
+        def find() -> list[str]:
+            try:
+                index = json.loads(self.index_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return [""] * len(points)
+            near = (chb.find_quays(index, lat, lon, 250, limit=1, modes=MODES) for lat, lon in points)
+            return [clean_town(found[0]["town"]) if found else "" for found in near]
+
+        return await self.hass.async_add_executor_job(find)
+
     # ------------------------------------------------------------------ candidates for the config flow
     async def async_candidates(
         self,
@@ -797,11 +878,11 @@ class DutchBusApi:
         now: Any,
         progress: Progress | None = None,
         modes: tuple[str, ...] | list[str] = ("bus",),
-    ) -> tuple[list[dict[str, Any]], int]:
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """Bus stops (quays = one direction of travel) in the zone, with live next departures.
 
-        Returns ``(candidates, count_without_live_data)``. A quay only counts if OVapi
-        knows at least one of its possible TPC codes.
+        Returns ``(candidates, skipped)``. A quay only counts if OVapi knows at least one of its possible TPC codes.
+        ``failed`` tells for a skipped one that OVapi gave no answer, so that it could not be checked.
         """
         quays = (await self.async_quays_near(lat, lon, radius, modes))[:PREVIEW_MAX_STOPS * 2]
         if progress:
@@ -810,27 +891,40 @@ class DutchBusApi:
         info: dict[str, Any] = {}
         deps_of: dict[str, list[dict[str, Any]]] = {}
         lines_of: dict[str, dict[str, str]] = {}
+        modes_of: dict[str, dict[str, str]] = {}  # code -> line -> transport type
+        failed: set[str] = set()
         chunks = [codes[i : i + 40] for i in range(0, len(codes), 40)]
         for n, chunk in enumerate(chunks, start=1):
             try:
                 payload = await self.async_fetch_tpcs(chunk, timeout=20)
             except Exception as err:  # noqa: BLE001
-                _LOGGER.debug("Fetching live data failed: %s", err)
+                _LOGGER.debug("Fetching live data failed: %s", error_text(err))
+                failed.update(chunk)
                 continue
             for c in chunk:
                 info[c] = describe_tpc(c, payload)
                 if info[c]:
                     deps_of[c] = parse_passes(payload, c, tz)
                     lines_of[c] = line_options(deps_of[c])
+                    modes_of[c] = {d["line"]: d["transport_type"] for d in deps_of[c] if d["transport_type"]}
             if progress:
                 progress(0.1 + 0.9 * n / len(chunks))
 
         out: list[dict[str, Any]] = []
-        skipped = 0
+        skipped: list[dict[str, Any]] = []
         for q in quays:
             valid = [c for c in q["tpc_candidates"] if info.get(c)]
             if not valid:
-                skipped += 1
+                skipped.append(
+                    {
+                        "name": q["name"] or f"Stop {q['quay']}",
+                        "town": clean_town(q["town"]),
+                        "bearing": q["bearing"],
+                        "distance_m": q["distance_m"],
+                        "mode": q["mode"],
+                        "failed": bool(failed.intersection(q["tpc_candidates"])),
+                    }
+                )
                 continue
             view = build_view(dedupe_departures(chain.from_iterable(deps_of[c] for c in valid)), now)
             lines: dict[str, str] = {}
@@ -851,16 +945,63 @@ class DutchBusApi:
                     "preview": merged_summary(view),
                     "departures": merged_lines(view),
                     "destination": main_destination(view),
-                    "lines": lines,
+                    "lines": sort_lines(lines),
+                    "mode": q["mode"],
+                    "line_modes": {k: v for c in valid for k, v in modes_of[c].items()},
+                    "usual": False,  # True when the lines come from the timetable
+                    "in_use": True,  # False: no departures and no lines in the timetable; None: cannot tell
                 }
             )
         return out, skipped
 
-    async def async_line_options(self, codes: list[str], tz: Any) -> dict[str, str]:
-        """Lines currently present at the stop (for the line filter with checkboxes)."""
-        results = await self.async_fetch_group(codes)
+    async def async_add_usual_lines(self, candidates: list[dict[str, Any]], progress: Progress | None = None) -> None:
+        """Add the lines of the timetable; a stop without departures gets its destination from there as well."""
+        if any(not c["lines"] for c in candidates):  # otherwise what is known already will do: reading takes long
+            await self._async_read_usual([c["quay"] for c in candidates], progress)
+        for c in candidates:
+            usual = self.usual.known([c["quay"]])
+            if c["lines"]:  # the other lines of a stop that does have departures now
+                c["planned"] = {x["line"]: x["mode"] for x in usual if x["line"] not in c["lines"]}
+            elif usual:
+                c["lines"] = sort_lines({x["line"]: _line_text(x) for x in usual})
+                c["line_modes"] = {x["line"]: x["mode"] for x in usual}
+                c["destination"] = c["destination"] or usual[0]["destination"]
+                c["usual"] = True
+            else:
+                c["in_use"] = self.usual.in_use([c["quay"]])
+
+    async def _async_read_usual(self, codes: list[str], progress: Progress | None = None) -> None:
+        try:
+            async with asyncio.timeout(USUAL_LINES_TIMEOUT):
+                await self.usual.async_update(codes, progress)
+        except TimeoutError:
+            _LOGGER.debug("The timetables took too long; showing what is known")
+
+    async def async_check_in_use(self, codes: list[str], tz: Any, progress: Progress | None = None) -> bool | None:
+        """Does anything stop here, now or in the timetable? None when one of the two did not answer."""
+        try:
+            found = await self.async_fetch_group(codes)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Fetching live data failed: %s", error_text(err))
+            return None
+        failed = False
+        for code, res in found.items():
+            if isinstance(res, BaseException):
+                failed = True
+            elif parse_passes(res, code, tz):
+                return True
+        await self._async_read_usual(codes, progress)
+        in_use = self.usual.in_use(codes)
+        return None if failed and not in_use else in_use
+
+    async def async_line_options(self, codes: list[str], tz: Any, quay: str | None = None) -> dict[str, str]:
+        """The lines of a stop for the line filter: what departs now and what the timetable says."""
         departures: list[dict[str, Any]] = []
-        for code, res in results.items():
-            if not isinstance(res, BaseException):
-                departures += parse_passes(res, code, tz)
-        return line_options(dedupe_departures(departures))
+        try:
+            for code, res in (await self.async_fetch_group(codes)).items():
+                if not isinstance(res, BaseException):
+                    departures += parse_passes(res, code, tz)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Fetching the live lines failed: %s", error_details(err))
+        usual = {x["line"]: _line_text(x) for x in self.usual.known([quay] if quay else codes)}
+        return sort_lines({**usual, **line_options(dedupe_departures(departures))})

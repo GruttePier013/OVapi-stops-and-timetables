@@ -1,15 +1,19 @@
 """1.2.0: private diagnostics, startup refresh only for stops in use, settings applied without a reload."""
 from __future__ import annotations
 
-from homeassistant.core import State
+import re
+
+import pytest
+from homeassistant.core import State, SupportsResponse
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import mock_restore_cache
+from pytest_homeassistant_custom_component.common import async_mock_service, mock_restore_cache
 
 from custom_components.ovapi_bus_departures.const import DOMAIN
 from custom_components.ovapi_bus_departures.diagnostics import (
     RAW_PASSES_PER_STOP,
     async_get_config_entry_diagnostics,
 )
+from custom_components.ovapi_bus_departures.travel_days import async_is_travel_day
 
 from .test_integration import URL, _tz, entry, passes, setup  # noqa: F401
 
@@ -46,13 +50,13 @@ async def test_diagnostics_leave_out_distances_and_trim_raw_passes(hass, aioclie
     await hass.async_block_till_done()
     _coord(hass).nearest_m = 930000
     diag = await async_get_config_entry_diagnostics(hass, e)
-    stop = diag["stops"][CODE]
-    assert stop["config"]["distance_m"] == "**REDACTED**"
-    assert diag["options"]["stops"][0]["distance_m"] == "**REDACTED**"
+    stop = diag["stops"]["stop 1"]
+    assert "distance_m" not in stop["config"]
+    assert diag["options"]["stops"] == 1  # how many
     assert stop["proximity"]["nearest_m"] == "**REDACTED**"
-    raw = stop["raw_response"][CODE]
+    raw = stop["raw_response"]["code 1"]
     assert len(raw["Passes"]) == RAW_PASSES_PER_STOP and raw["passes_total"] == 22
-    first = sorted(raw["Passes"].values(), key=lambda p: p["ExpectedDepartureTime"])[0]
+    first = raw["Passes"][0]
     assert first["ExpectedDepartureTime"] == "2026-10-21T14:07:00"  # the earliest ones are kept
 
 
@@ -172,79 +176,26 @@ def _setting(hass, platform, key):
     return hass.states.get(er.async_get(hass).async_get_entity_id(platform, DOMAIN, f"{CODE}_{key}")).state
 
 
-async def test_new_stop_with_profile_and_area(hass, aioclient_mock):
-    from homeassistant.data_entry_flow import FlowResultType  # noqa: PLC0415
-    from homeassistant.helpers import area_registry as ar  # noqa: PLC0415
-
-    from .helpers import find_device  # noqa: PLC0415
-
-    hall = ar.async_get(hass).async_create("Hallway")
+async def test_stop_added_with_a_profile_in_12x_still_starts_with_it(hass, aioclient_mock):
     aioclient_mock.get(URL.format(CODE), json=passes(CODE))
-    r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"default_radius": 750})
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"next_step_id": "manual"})
-    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"tpc_codes": CODE})
-    assert r["step_id"] == "stop_details" and "profile" in r["data_schema"].schema
-    r = await hass.config_entries.flow.async_configure(
-        r["flow_id"], {"name": "Board", "profile": "board", "area": hall.id}
-    )
-    assert r["type"] is FlowResultType.CREATE_ENTRY
-    assert r["data"]["stops"][0]["profile"] == "board"
-    await hass.async_block_till_done()
+    await setup(hass, entry([{"tpc_codes": [CODE], "name": "K", "profile": "board", **LOC}], default_radius=750))
     assert _setting(hass, "select", "refresh_schedule") == "hourly"
     assert _setting(hass, "switch", "refresh_when_empty") == "on"
     assert _setting(hass, "number", "proximity_radius") == "750"  # the radius stays the general default
-    assert find_device(hass, CODE).area_id == hall.id
 
 
-async def test_edit_stop_applies_a_profile_and_keeps_the_radius(hass, aioclient_mock):
-    from homeassistant.helpers import area_registry as ar  # noqa: PLC0415
-
-    from .helpers import find_device  # noqa: PLC0415
-
-    aioclient_mock.get(URL.format(CODE), json=passes(CODE))
-    e = entry([{"tpc_codes": [CODE], "name": "K", **LOC}])
-    await setup(hass, e)
-    radius = er.async_get(hass).async_get_entity_id("number", DOMAIN, f"{CODE}_proximity_radius")
-    await hass.services.async_call("number", "set_value", {"entity_id": radius, "value": 300}, blocking=True)
-    kitchen = ar.async_get(hass).async_create("Kitchen")
-    r = await hass.config_entries.options.async_init(e.entry_id)
-    r = await hass.config_entries.options.async_configure(r["flow_id"], {"next_step_id": "edit_stop"})
-    r = await hass.config_entries.options.async_configure(r["flow_id"], {"stop": CODE})
-    r = await hass.config_entries.options.async_configure(
-        r["flow_id"], {"name": "K", "tpc_codes": CODE, "profile": "commute_morning", "area": kitchen.id}
-    )
-    await hass.async_block_till_done()
-    assert _setting(hass, "select", "refresh_schedule") == "every_30_min_06_09"
-    assert _setting(hass, "switch", "refresh_on_approach") == "on"
-    assert _setting(hass, "number", "proximity_radius") == "300"
-    assert find_device(hass, CODE).area_id == kitchen.id
-    # 'keep' changes nothing
-    r = await hass.config_entries.options.async_init(e.entry_id)
-    r = await hass.config_entries.options.async_configure(r["flow_id"], {"next_step_id": "edit_stop"})
-    r = await hass.config_entries.options.async_configure(r["flow_id"], {"stop": CODE})
-    r = await hass.config_entries.options.async_configure(r["flow_id"], {"name": "K", "tpc_codes": CODE})
-    await hass.async_block_till_done()
-    assert _setting(hass, "select", "refresh_schedule") == "every_30_min_06_09"
-
-
-# ---------------------------------------------------------------- walking time from home and 'Leave home'
-async def test_walking_time_from_home_and_leave_home(hass, aioclient_mock):
-    from homeassistant.util import dt as dt_util  # noqa: PLC0415
-
+# ---------------------------------------------------------------- walking time from home
+async def test_walking_time_from_home_and_no_leave_home_anymore(hass, aioclient_mock):
     await hass.config.async_update(latitude=52.0850, longitude=4.2500)  # about 560 m from the stop
     aioclient_mock.get(URL.format(CODE), json=passes(CODE))
-    await setup(hass, entry([{"tpc_codes": [CODE], "name": "K", **LOC}]))
-    walk = er.async_get(hass).async_get_entity_id("number", DOMAIN, f"{CODE}_walking_time")
+    e = entry([{"tpc_codes": [CODE], "name": "K", **LOC}])
+    e.add_to_hass(hass)
+    registry = er.async_get(hass)
+    registry.async_get_or_create("sensor", DOMAIN, f"{CODE}_leave_home", config_entry=e)  # made by 1.2.x
+    await setup(hass, e)
+    walk = registry.async_get_entity_id("number", DOMAIN, f"{CODE}_walking_time")
     assert hass.states.get(walk).state == "7"  # 560 m at 5 km/h, rounded up
-    leave = hass.states.get(er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{CODE}_leave_home"))
-    assert dt_util.as_local(dt_util.parse_datetime(leave.state)).strftime("%H:%M") == "14:00"  # bus of 14:07
-    assert leave.attributes["departure"] == "14:07" and leave.attributes["walking_time_min"] == 7
-    await hass.services.async_call("number", "set_value", {"entity_id": walk, "value": 10}, blocking=True)
-    leave = hass.states.get(leave.entity_id)
-    assert leave.attributes["departure"] == "14:20"  # 14:07 can no longer be caught with 10 minutes walking
-    await hass.services.async_call("number", "set_value", {"entity_id": walk, "value": 0}, blocking=True)
-    assert hass.states.get(leave.entity_id).state == "unknown"
+    assert registry.async_get_entity_id("sensor", DOMAIN, f"{CODE}_leave_home") is None
 
 
 async def test_walking_time_is_zero_for_a_stop_far_from_home(hass, aioclient_mock):
@@ -288,6 +239,35 @@ async def test_rush_hour_schedule_skips_days_off(hass, aioclient_mock):
     assert aioclient_mock.call_count == n + 2
 
 
+async def test_a_calendar_says_whether_today_is_a_travel_day(hass, aioclient_mock, freezer):
+    """A calendar is only on during an appointment; the rush hours around it are what counts."""
+    await hass.config.async_set_time_zone("Europe/Amsterdam")
+    freezer.move_to("2026-10-21 06:30:00+02:00")
+    events = [{"start": "2026-10-21T09:00:00+02:00", "end": "2026-10-21T17:00:00+02:00", "summary": "Geheim"}]
+    asked = async_mock_service(hass, "calendar", "get_events", response={"calendar.office": {"events": events}},
+                               supports_response=SupportsResponse.ONLY)
+    aioclient_mock.get(URL.format(CODE), json=passes(CODE))
+    hass.states.async_set("calendar.office", "off")  # the appointment starts later
+    await setup(hass, entry([{"tpc_codes": [CODE], "name": "K", **LOC}], workday_entity="calendar.office"))
+    c = _coord(hass)
+    c.set_schedule("every_30_min_06_09")
+    c.last_fetch_monotonic, n = -1e9, aioclient_mock.call_count
+    await c._async_scheduled_refresh(None)
+    assert aioclient_mock.call_count == n + 1 and c.triggers[0]["result"] == "ok"
+    day = [asked[0].data[k].isoformat() for k in ("start_date_time", "end_date_time")]
+    assert day == ["2026-10-21T00:00:00+02:00", "2026-10-22T00:00:00+02:00"]
+    assert await async_is_travel_day(hass, "calendar.office") and len(asked) == 1  # the other stops do not ask again
+
+    events.clear()
+    freezer.tick(11 * 60)
+    await c._async_scheduled_refresh(None)
+    assert len(asked) == 2 and aioclient_mock.call_count == n + 1 and c.triggers[0]["result"] == "wday"
+
+    freezer.tick(11 * 60)
+    async_mock_service(hass, "calendar", "get_events", raise_exception=OSError("no network"), supports_response=SupportsResponse.ONLY)
+    assert await async_is_travel_day(hass, "calendar.office")  # a calendar that fails does not stop the refreshing
+
+
 async def test_settings_screen_has_the_workday_sensor(hass, aioclient_mock):
     from .test_integration import settings_input  # noqa: PLC0415
 
@@ -296,12 +276,11 @@ async def test_settings_screen_has_the_workday_sensor(hass, aioclient_mock):
     await setup(hass, e)
     r = await hass.config_entries.options.async_init(e.entry_id)
     r = await hass.config_entries.options.async_configure(r["flow_id"], {"next_step_id": "settings"})
-    assert "workday_entity" in {str(k) for k in r["data_schema"].schema}
     await hass.config_entries.options.async_configure(
-        r["flow_id"], {**settings_input(), "workday_entity": "binary_sensor.workday"}
+        r["flow_id"], settings_input(workdays={"workday_entity": "calendar.office"})
     )
     await hass.async_block_till_done()
-    assert e.options["workday_entity"] == "binary_sensor.workday"
+    assert e.options["workday_entity"] == "calendar.office"
 
 
 # ---------------------------------------------------------------- cancelled departures and richer events
@@ -457,6 +436,28 @@ def test_card_file_matches_the_integration_version():
     assert "ovapiEscape(d.destination)" in js and "ovapiEscape(m)" in js  # OVapi texts never as raw HTML
 
 
+@pytest.mark.parametrize("old", [True, False])
+async def test_assist_sentences_with_the_old_and_the_new_home_assistant(hass, monkeypatch, old):
+    import sys  # noqa: PLC0415
+    from types import ModuleType, SimpleNamespace  # noqa: PLC0415
+
+    from custom_components.ovapi_bus_departures import assist  # noqa: PLC0415
+
+    asked = []
+    base = "homeassistant.components.conversation"
+    manager, trigger = ModuleType(f"{base}.agent_manager"), ModuleType(f"{base}.trigger")
+    manager.get_agent_manager = lambda hass: SimpleNamespace(register_trigger=lambda *what: asked.append(what) or (lambda: None))
+    if old:
+        trigger.TriggerDetails = lambda sentences, callback: SimpleNamespace(sentences=sentences, callback=callback)
+    for name, module in ((base, ModuleType(base)), (f"{base}.agent_manager", manager), (f"{base}.trigger", trigger)):
+        monkeypatch.setitem(sys.modules, name, module)
+    hass.config.components.add("conversation")
+    assist.async_setup_assist(hass)()
+    assert len(asked) == 1 and len(asked[0]) == (1 if old else 2)
+    sentences = asked[0][0].sentences if old else asked[0][0]
+    assert sentences and all(isinstance(text, str) for text in sentences)
+
+
 async def test_card_is_added_to_the_frontend(hass, aioclient_mock):
     from unittest.mock import (  # noqa: PLC0415
         AsyncMock,
@@ -464,7 +465,7 @@ async def test_card_is_added_to_the_frontend(hass, aioclient_mock):
         patch,  # noqa: PLC0415
     )
 
-    from custom_components.ovapi_bus_departures import CARD_URL, async_setup  # noqa: PLC0415
+    from custom_components.ovapi_bus_departures import async_setup, card_url  # noqa: PLC0415
 
     hass.config.components.add("frontend")
     http = MagicMock(async_register_static_paths=AsyncMock())
@@ -473,5 +474,5 @@ async def test_card_is_added_to_the_frontend(hass, aioclient_mock):
     ) as add:
         await async_setup(hass, {})
     http.async_register_static_paths.assert_awaited_once()
-    add.assert_called_once_with(hass, CARD_URL)
-    assert CARD_URL.endswith("/ovapi-departure-board.js?v=1.2.1")
+    add.assert_called_once_with(hass, card_url())
+    assert re.search(r"/ovapi-departure-board\.js\?v=2\.0\.0-[0-9a-f]{8}$", card_url())  # changes with the content

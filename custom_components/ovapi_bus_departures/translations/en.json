@@ -1,425 +1,675 @@
 {
   "config": {
     "step": {
-      "user": {
-        "title": "Default settings",
-        "description": "Default values for new stops: refreshing and 'refresh when in zone'. You can change them later under Configure → Settings, and per stop with the settings entities.",
+      "general": {
+        "title": "General questions",
+        "description": "{stepper}\n\nWe only ask this for your first stop. You can change it later under Settings.",
         "data": {
-          "default_schedule": "Refresh frequency",
-          "default_refresh_when_empty": "Refresh when departures are empty",
-          "default_radius": "Zone radius",
-          "default_refresh_on_approach": "Refresh when in zone",
-          "default_approach_only": "Refresh only when approaching",
-          "default_zone_interval": "Refresh frequency in zone",
-          "default_zone_stop_after": "Stop refreshing in zone after"
-        },
-        "data_description": {
-          "default_schedule": "How often a stop refreshes itself, independent of the zone. 'Never' = only the button, the zone or your own automations. 'Every 5 min' all day is 288 requests a day per stop: please use the zone or a rush-hour schedule instead.",
-          "default_refresh_when_empty": "Refresh once when the last departure of a stop is gone (daytime), also when nobody is near. Off: the refresh frequency is the limit ('Daily' is once a day, 'Never' is never).",
-          "default_radius": "Radius around the stop (meters) within which a person counts as 'in the zone'.",
-          "default_refresh_on_approach": "Refresh as soon as a followed person enters the zone. If a stop lies inside the Home Assistant home zone, this is off for that stop.",
-          "default_approach_only": "After the first refresh on entry, only refresh when someone inside the zone got at least 25 m closer (more with an inaccurate GPS fix).",
-          "default_zone_interval": "How often to refresh while someone is in the zone. 'On entry' = once per visit.",
-          "default_zone_stop_after": "After how many minutes a visit stops refreshing, even if you stay in the zone."
-        }
-      },
-      "search": {
-        "title": "Search stops",
-        "description": "Search by place name or address and press **Enter**. Then use the updated map and marker to find bus stops in a zone: move the marker or enlarge the zone (50–5000 m).{corrected}",
-        "data": {
-          "place": "Address or place name",
-          "location": "Zone to look for stops",
-          "modes": "Transport types"
-        },
-        "data_description": {
-          "modes": "Bus only by default. Tram, metro and ferry also have real-time data at OVapi."
-        }
-      },
-      "select_stop": {
-        "title": "Select stops",
-        "description": "Select the bus stops to add. Each stop becomes a device in Home Assistant.\n\n{notices}Bus stops found: {count}",
-        "data": {
-          "stop_1": "{stop_1_name} · 📍 TPC {stop_1_tpc} · {stop_1_km} km from home{stop_1_compass}",
-          "stop_2": "{stop_2_name} · 📍 TPC {stop_2_tpc} · {stop_2_km} km from home{stop_2_compass}",
-          "stop_3": "{stop_3_name} · 📍 TPC {stop_3_tpc} · {stop_3_km} km from home{stop_3_compass}",
-          "stop_4": "{stop_4_name} · 📍 TPC {stop_4_tpc} · {stop_4_km} km from home{stop_4_compass}",
-          "stop_5": "{stop_5_name} · 📍 TPC {stop_5_tpc} · {stop_5_km} km from home{stop_5_compass}",
-          "stop_6": "{stop_6_name} · 📍 TPC {stop_6_tpc} · {stop_6_km} km from home{stop_6_compass}",
-          "stop_7": "{stop_7_name} · 📍 TPC {stop_7_tpc} · {stop_7_km} km from home{stop_7_compass}",
-          "stop_8": "{stop_8_name} · 📍 TPC {stop_8_tpc} · {stop_8_km} km from home{stop_8_compass}",
-          "stop_9": "{stop_9_name} · 📍 TPC {stop_9_tpc} · {stop_9_km} km from home{stop_9_compass}",
-          "stop_10": "{stop_10_name} · 📍 TPC {stop_10_tpc} · {stop_10_km} km from home{stop_10_compass}",
-          "stop_11": "{stop_11_name} · 📍 TPC {stop_11_tpc} · {stop_11_km} km from home{stop_11_compass}",
-          "stop_12": "{stop_12_name} · 📍 TPC {stop_12_tpc} · {stop_12_km} km from home{stop_12_compass}",
-          "stop_13": "{stop_13_name} · 📍 TPC {stop_13_tpc} · {stop_13_km} km from home{stop_13_compass}",
-          "stop_14": "{stop_14_name} · 📍 TPC {stop_14_tpc} · {stop_14_km} km from home{stop_14_compass}",
-          "stop_15": "{stop_15_name} · 📍 TPC {stop_15_tpc} · {stop_15_km} km from home{stop_15_compass}",
-          "stop_16": "{stop_16_name} · 📍 TPC {stop_16_tpc} · {stop_16_km} km from home{stop_16_compass}",
-          "stop_17": "{stop_17_name} · 📍 TPC {stop_17_tpc} · {stop_17_km} km from home{stop_17_compass}",
-          "stop_18": "{stop_18_name} · 📍 TPC {stop_18_tpc} · {stop_18_km} km from home{stop_18_compass}",
-          "stop_19": "{stop_19_name} · 📍 TPC {stop_19_tpc} · {stop_19_km} km from home{stop_19_compass}",
-          "stop_20": "{stop_20_name} · 📍 TPC {stop_20_tpc} · {stop_20_km} km from home{stop_20_compass}",
-          "stop_21": "{stop_21_name} · 📍 TPC {stop_21_tpc} · {stop_21_km} km from home{stop_21_compass}",
-          "stop_22": "{stop_22_name} · 📍 TPC {stop_22_tpc} · {stop_22_km} km from home{stop_22_compass}",
-          "stop_23": "{stop_23_name} · 📍 TPC {stop_23_tpc} · {stop_23_km} km from home{stop_23_compass}",
-          "stop_24": "{stop_24_name} · 📍 TPC {stop_24_tpc} · {stop_24_km} km from home{stop_24_compass}",
-          "stop_25": "{stop_25_name} · 📍 TPC {stop_25_tpc} · {stop_25_km} km from home{stop_25_compass}"
-        },
-        "data_description": {
-          "stop_1": "Current OVapi departures:\n\n{stop_1_rows}",
-          "stop_2": "Current OVapi departures:\n\n{stop_2_rows}",
-          "stop_3": "Current OVapi departures:\n\n{stop_3_rows}",
-          "stop_4": "Current OVapi departures:\n\n{stop_4_rows}",
-          "stop_5": "Current OVapi departures:\n\n{stop_5_rows}",
-          "stop_6": "Current OVapi departures:\n\n{stop_6_rows}",
-          "stop_7": "Current OVapi departures:\n\n{stop_7_rows}",
-          "stop_8": "Current OVapi departures:\n\n{stop_8_rows}",
-          "stop_9": "Current OVapi departures:\n\n{stop_9_rows}",
-          "stop_10": "Current OVapi departures:\n\n{stop_10_rows}",
-          "stop_11": "Current OVapi departures:\n\n{stop_11_rows}",
-          "stop_12": "Current OVapi departures:\n\n{stop_12_rows}",
-          "stop_13": "Current OVapi departures:\n\n{stop_13_rows}",
-          "stop_14": "Current OVapi departures:\n\n{stop_14_rows}",
-          "stop_15": "Current OVapi departures:\n\n{stop_15_rows}",
-          "stop_16": "Current OVapi departures:\n\n{stop_16_rows}",
-          "stop_17": "Current OVapi departures:\n\n{stop_17_rows}",
-          "stop_18": "Current OVapi departures:\n\n{stop_18_rows}",
-          "stop_19": "Current OVapi departures:\n\n{stop_19_rows}",
-          "stop_20": "Current OVapi departures:\n\n{stop_20_rows}",
-          "stop_21": "Current OVapi departures:\n\n{stop_21_rows}",
-          "stop_22": "Current OVapi departures:\n\n{stop_22_rows}",
-          "stop_23": "Current OVapi departures:\n\n{stop_23_rows}",
-          "stop_24": "Current OVapi departures:\n\n{stop_24_rows}",
-          "stop_25": "Current OVapi departures:\n\n{stop_25_rows}"
-        }
-      },
-      "stop_details": {
-        "title": "Set up stop",
-        "description": "{progress}\n\nNext buses in this direction: {direction}\n\nTick the lines you want to see. The list shows the lines currently running in this direction (according to OVapi); tick none = all lines, including lines that appear later. If a line is missing (e.g. at night), enter it below.",
-        "data": {
-          "name": "Name",
-          "lines": "Lines to show (empty = all lines)",
-          "extra_lines": "Other lines (manual, optional)",
-          "destinations": "Only destinations containing… (comma separated, empty = all)",
-          "profile": "How do you use this stop?",
-          "area": "Area"
-        },
-        "data_description": {
-          "destinations": "E.g. Station, Noord: only shows departures whose destination contains one of these words.",
-          "profile": "Sets the refresh settings of this stop in one go. You can still change each setting on the stop's device afterwards.",
-          "area": "Room or area of the stop's device, for example for Assist ('when does the bus leave in the hallway?') and dashboards."
-        }
-      },
-      "manual": {
-        "title": "Enter TPC codes",
-        "description": "Enter one or more OVapi timing point codes, comma separated (e.g. 12345678). Next you choose a name and lines.",
-        "data": {
-          "tpc_codes": "TPC code(s)"
-        }
-      },
-      "edit_stop": {
-        "title": "Which stop?",
-        "data": {
-          "stop": "Stop"
-        }
-      },
-      "edit_details": {
-        "title": "Edit stop",
-        "data": {
-          "name": "Name",
-          "tpc_codes": "TPC code(s)",
-          "lines": "Lines to show (empty = all lines)",
-          "extra_lines": "Other lines (manual, optional)",
-          "destinations": "Only destinations containing… (comma separated, empty = all)",
-          "marker": "Marker position on the map",
-          "marker_reset": "Reset marker to the original position",
-          "profile": "How do you use this stop?",
-          "area": "Area"
-        },
-        "data_description": {
-          "destinations": "E.g. Station, Noord: only shows departures whose destination contains one of these words.",
-          "marker": "Drag the pin to move only the marker on the HA map. Distances and zones keep using the real stop position.",
-          "marker_reset": "Tick and submit to reset the moved marker.",
-          "profile": "Choose a profile to set the refresh settings of this stop again (the zone radius stays). 'Keep' changes nothing.",
-          "area": "Room or area of the stop's device, for example for Assist ('when does the bus leave in the hallway?') and dashboards."
-        }
-      },
-      "extra_options": {
-        "title": "Extra options",
-        "description": "Final settings for the chosen stops.",
-        "data": {
-          "direction_in_name": "Include the direction in the device name (to …)",
-          "stale_hours": "Hours before bus data counts as outdated",
-          "refresh_ndov": "NDOV data {ndov_days} days old (file of {ndov_date}): download again"
-        },
-        "data_description": {
-          "direction_in_name": "On by default. Off: just the stop name (for example Voorbeeldstad, Markt); on: Voorbeeldstad, Markt to Station.",
-          "stale_hours": "Default 12 hours. After that stops show 'Data vernieuwen' and a stop icon with a question mark. Change later under Configure → Settings.",
-          "refresh_ndov": "Select this if the new or changed stop is not in the list. The configuration then starts over with the download."
-        }
-      },
-      "menu": {
-        "title": "OVapi buses and stop information",
-        "menu_options": {
-          "search": "Search stops in a zone on the map",
-          "manual": "Enter TPC codes"
-        }
-      }
-    },
-    "error": {
-      "address_not_found": "Address not found by PDOK.",
-      "cannot_connect": "Connection failed (PDOK or OVapi). See the log.",
-      "tpc_not_found": "OVapi doesn't know this TPC code. Check the code; you can test it at v0.ovapi.nl/tpc/ followed by the code.",
-      "invalid_tpc": "No valid TPC code found (at most 20 codes).",
-      "no_selection": "Choose at least one direction.",
-      "place_not_found": "Place or address not found at PDOK."
-    },
-    "abort": {
-      "no_stops": "No stops found within this radius.",
-      "already_configured": "This stop was already added.",
-      "single_instance_allowed": "Already configured. Add stops via Configure.",
-      "chb_failed": "The stops could not be looked up (the NDOV Loket stop file is unavailable). Try again later or add a stop via 'Enter TPC codes'.",
-      "no_stops_configured": "No stops configured yet.",
-      "reconfigure_successful": "The stop was updated."
-    },
-    "progress": {
-      "download": "The stop file from NDOV Loket is being downloaded (~13 MB). This only happens the first time and then every 14 days; progress is shown as a percentage in the circle.",
-      "unpack": "The stop file is being unpacked (~300 MB of XML, streamed) and converted to a compact index. This can take a few minutes on a Raspberry Pi; progress is shown as a percentage in the circle.",
-      "load_stops": "Looking up the bus stops in your zone and checking them live with OVapi."
-    }
-  },
-  "options": {
-    "step": {
-      "search": {
-        "title": "Search stops",
-        "description": "Search by place name or address and press **Enter**. Then use the updated map and marker to find bus stops in a zone: move the marker or enlarge the zone (50–5000 m).{corrected}",
-        "data": {
-          "place": "Address or place name",
-          "location": "Zone to look for stops",
-          "modes": "Transport types"
-        },
-        "data_description": {
-          "modes": "Bus only by default. Tram, metro and ferry also have real-time data at OVapi."
-        }
-      },
-      "select_stop": {
-        "title": "Select stops",
-        "description": "Select the bus stops to add. Each stop becomes a device in Home Assistant.\n\n{notices}Bus stops found: {count}",
-        "data": {
-          "stop_1": "{stop_1_name} · 📍 TPC {stop_1_tpc} · {stop_1_km} km from home{stop_1_compass}",
-          "stop_2": "{stop_2_name} · 📍 TPC {stop_2_tpc} · {stop_2_km} km from home{stop_2_compass}",
-          "stop_3": "{stop_3_name} · 📍 TPC {stop_3_tpc} · {stop_3_km} km from home{stop_3_compass}",
-          "stop_4": "{stop_4_name} · 📍 TPC {stop_4_tpc} · {stop_4_km} km from home{stop_4_compass}",
-          "stop_5": "{stop_5_name} · 📍 TPC {stop_5_tpc} · {stop_5_km} km from home{stop_5_compass}",
-          "stop_6": "{stop_6_name} · 📍 TPC {stop_6_tpc} · {stop_6_km} km from home{stop_6_compass}",
-          "stop_7": "{stop_7_name} · 📍 TPC {stop_7_tpc} · {stop_7_km} km from home{stop_7_compass}",
-          "stop_8": "{stop_8_name} · 📍 TPC {stop_8_tpc} · {stop_8_km} km from home{stop_8_compass}",
-          "stop_9": "{stop_9_name} · 📍 TPC {stop_9_tpc} · {stop_9_km} km from home{stop_9_compass}",
-          "stop_10": "{stop_10_name} · 📍 TPC {stop_10_tpc} · {stop_10_km} km from home{stop_10_compass}",
-          "stop_11": "{stop_11_name} · 📍 TPC {stop_11_tpc} · {stop_11_km} km from home{stop_11_compass}",
-          "stop_12": "{stop_12_name} · 📍 TPC {stop_12_tpc} · {stop_12_km} km from home{stop_12_compass}",
-          "stop_13": "{stop_13_name} · 📍 TPC {stop_13_tpc} · {stop_13_km} km from home{stop_13_compass}",
-          "stop_14": "{stop_14_name} · 📍 TPC {stop_14_tpc} · {stop_14_km} km from home{stop_14_compass}",
-          "stop_15": "{stop_15_name} · 📍 TPC {stop_15_tpc} · {stop_15_km} km from home{stop_15_compass}",
-          "stop_16": "{stop_16_name} · 📍 TPC {stop_16_tpc} · {stop_16_km} km from home{stop_16_compass}",
-          "stop_17": "{stop_17_name} · 📍 TPC {stop_17_tpc} · {stop_17_km} km from home{stop_17_compass}",
-          "stop_18": "{stop_18_name} · 📍 TPC {stop_18_tpc} · {stop_18_km} km from home{stop_18_compass}",
-          "stop_19": "{stop_19_name} · 📍 TPC {stop_19_tpc} · {stop_19_km} km from home{stop_19_compass}",
-          "stop_20": "{stop_20_name} · 📍 TPC {stop_20_tpc} · {stop_20_km} km from home{stop_20_compass}",
-          "stop_21": "{stop_21_name} · 📍 TPC {stop_21_tpc} · {stop_21_km} km from home{stop_21_compass}",
-          "stop_22": "{stop_22_name} · 📍 TPC {stop_22_tpc} · {stop_22_km} km from home{stop_22_compass}",
-          "stop_23": "{stop_23_name} · 📍 TPC {stop_23_tpc} · {stop_23_km} km from home{stop_23_compass}",
-          "stop_24": "{stop_24_name} · 📍 TPC {stop_24_tpc} · {stop_24_km} km from home{stop_24_compass}",
-          "stop_25": "{stop_25_name} · 📍 TPC {stop_25_tpc} · {stop_25_km} km from home{stop_25_compass}"
-        },
-        "data_description": {
-          "stop_1": "Current OVapi departures:\n\n{stop_1_rows}",
-          "stop_2": "Current OVapi departures:\n\n{stop_2_rows}",
-          "stop_3": "Current OVapi departures:\n\n{stop_3_rows}",
-          "stop_4": "Current OVapi departures:\n\n{stop_4_rows}",
-          "stop_5": "Current OVapi departures:\n\n{stop_5_rows}",
-          "stop_6": "Current OVapi departures:\n\n{stop_6_rows}",
-          "stop_7": "Current OVapi departures:\n\n{stop_7_rows}",
-          "stop_8": "Current OVapi departures:\n\n{stop_8_rows}",
-          "stop_9": "Current OVapi departures:\n\n{stop_9_rows}",
-          "stop_10": "Current OVapi departures:\n\n{stop_10_rows}",
-          "stop_11": "Current OVapi departures:\n\n{stop_11_rows}",
-          "stop_12": "Current OVapi departures:\n\n{stop_12_rows}",
-          "stop_13": "Current OVapi departures:\n\n{stop_13_rows}",
-          "stop_14": "Current OVapi departures:\n\n{stop_14_rows}",
-          "stop_15": "Current OVapi departures:\n\n{stop_15_rows}",
-          "stop_16": "Current OVapi departures:\n\n{stop_16_rows}",
-          "stop_17": "Current OVapi departures:\n\n{stop_17_rows}",
-          "stop_18": "Current OVapi departures:\n\n{stop_18_rows}",
-          "stop_19": "Current OVapi departures:\n\n{stop_19_rows}",
-          "stop_20": "Current OVapi departures:\n\n{stop_20_rows}",
-          "stop_21": "Current OVapi departures:\n\n{stop_21_rows}",
-          "stop_22": "Current OVapi departures:\n\n{stop_22_rows}",
-          "stop_23": "Current OVapi departures:\n\n{stop_23_rows}",
-          "stop_24": "Current OVapi departures:\n\n{stop_24_rows}",
-          "stop_25": "Current OVapi departures:\n\n{stop_25_rows}"
-        }
-      },
-      "stop_details": {
-        "title": "Set up stop",
-        "description": "{progress}\n\nNext buses in this direction: {direction}\n\nTick the lines you want to see. The list shows the lines currently running in this direction (according to OVapi); tick none = all lines, including lines that appear later. If a line is missing (e.g. at night), enter it below.",
-        "data": {
-          "name": "Name",
-          "lines": "Lines to show (empty = all lines)",
-          "extra_lines": "Other lines (manual, optional)",
-          "destinations": "Only destinations containing… (comma separated, empty = all)",
-          "profile": "How do you use this stop?",
-          "area": "Area"
-        },
-        "data_description": {
-          "destinations": "E.g. Station, Noord: only shows departures whose destination contains one of these words.",
-          "profile": "Sets the refresh settings of this stop in one go. You can still change each setting on the stop's device afterwards.",
-          "area": "Room or area of the stop's device, for example for Assist ('when does the bus leave in the hallway?') and dashboards."
-        }
-      },
-      "manual": {
-        "title": "Enter TPC codes",
-        "description": "Enter one or more OVapi timing point codes, comma separated (e.g. 12345678). Next you choose a name and lines.",
-        "data": {
-          "tpc_codes": "TPC code(s)"
-        }
-      },
-      "init": {
-        "title": "Manage bus stops",
-        "menu_options": {
-          "search": "Search stops in a zone on the map",
-          "manual": "Add stop by TPC code",
-          "edit_stop": "Edit stop",
-          "remove_stops": "Remove stops",
-          "settings": "Settings"
-        }
-      },
-      "edit_stop": {
-        "title": "Which stop?",
-        "data": {
-          "stop": "Stop"
-        }
-      },
-      "edit_details": {
-        "title": "Edit stop",
-        "data": {
-          "name": "Name",
-          "tpc_codes": "TPC code(s)",
-          "lines": "Lines to show (empty = all lines)",
-          "extra_lines": "Other lines (manual, optional)",
-          "destinations": "Only destinations containing… (comma separated, empty = all)",
-          "marker": "Marker position on the map",
-          "marker_reset": "Reset marker to the original position",
-          "profile": "How do you use this stop?",
-          "area": "Area"
-        },
-        "data_description": {
-          "destinations": "E.g. Station, Noord: only shows departures whose destination contains one of these words.",
-          "marker": "Drag the pin to move only the marker on the HA map. Distances and zones keep using the real stop position.",
-          "marker_reset": "Tick and submit to reset the moved marker.",
-          "profile": "Choose a profile to set the refresh settings of this stop again (the zone radius stays). 'Keep' changes nothing.",
-          "area": "Room or area of the stop's device, for example for Assist ('when does the bus leave in the hallway?') and dashboards."
-        }
-      },
-      "remove_stops": {
-        "title": "Remove stops",
-        "data": {
-          "remove": "Remove stops"
-        }
-      },
-      "settings": {
-        "title": "Settings",
-        "description": "Maximum number of departures in the attribute. Followed persons decide who triggers the 'Persons nearby' sensors and 'Refresh when in zone'.",
-        "data": {
-          "persons": "Tracked persons or devices (empty = all persons)",
-          "map_logo": "Use the logo on the HA map (off = plain bus icon)",
-          "stale_hours": "Hours before bus data counts as outdated",
-          "line_sensors": "Create a sensor per line (e.g. Line 74)",
-          "workday_entity": "Workday sensor (optional)",
-          "zone_cooldown": "Cool-down between visits (minutes)",
-          "minute_updates": "Update minutes-until-departure every minute",
-          "live_only": "Only live departures count as next departure",
-          "delay_event_minutes": "Delay that fires a 'delayed' event (minutes)"
-        },
-        "data_description": {
-          "zone_cooldown": "A new visit (with a new refresh on entry) only starts after the zone was empty this long. Several persons share one visit.",
-          "minute_updates": "Off: entities are only updated on a refresh or when a bus leaves (fewer state writes). The shown minutes then do not count down.",
-          "live_only": "On: a departure without a live vehicle (status other than DRIVING or ARRIVED, so only the timetable) is not used for the states of the stop, the next departure and the line sensors; they show Unknown or No departures instead. The lists in the attributes still contain everything, with a `live` flag per departure.",
-          "delay_event_minutes": "The *Departure events* entity fires `delayed` when a bus gets this many minutes of extra delay (and again for every further step of this size). It also fires `cancelled` and `live`.",
-          "workday_entity": "With a workday sensor (Workday integration), the commute schedules (every 30 min 06–09 or 16–19, every 5 min in rush hours) skip weekends and holidays."
+          "persons": "👥 Which persons to follow?"
         },
         "sections": {
-          "defaults": {
-            "name": "Defaults for stops",
+          "more": {
+            "name": "⚙️ More options",
             "data": {
-              "default_schedule": "Refresh frequency",
-              "default_refresh_when_empty": "Refresh when departures are empty",
-              "default_radius": "Zone radius",
-              "default_refresh_on_approach": "Refresh when in zone",
-              "default_approach_only": "Refresh only when approaching",
-              "default_zone_interval": "Refresh frequency in zone",
-              "default_zone_stop_after": "Stop refreshing in zone after",
-              "apply_existing": "Apply to existing stops"
+              "radius": "📏 Near means within",
+              "ignore_activities": "🙈 Do not refresh during"
             },
             "data_description": {
-              "default_schedule": "How often a stop refreshes itself, independent of the zone. 'Never' = only the button, the zone or your own automations. 'Every 5 min' all day is 288 requests a day per stop: please use the zone or a rush-hour schedule instead.",
-              "default_refresh_when_empty": "Refresh once when the last departure of a stop is gone (daytime), also when nobody is near. Off: the refresh frequency is the limit ('Daily' is once a day, 'Never' is never).",
-              "default_radius": "Radius around the stop (meters) within which a person counts as 'in the zone'.",
-              "default_refresh_on_approach": "Refresh as soon as a followed person enters the zone. If a stop lies inside the Home Assistant home zone, this is off for that stop.",
-              "default_approach_only": "After the first refresh on entry, only refresh when someone inside the zone got at least 25 m closer (more with an inaccurate GPS fix).",
-              "default_zone_interval": "How often to refresh while someone is in the zone. 'On entry' = once per visit.",
-              "default_zone_stop_after": "After how many minutes a visit stops refreshing, even if you stay in the zone.",
-              "apply_existing": "Also set these defaults on the stops that already exist (off by default)."
-            }
-          },
-          "protection": {
-            "name": "Error protection",
-            "data": {
-              "max_errors": "Errors before a stop pauses",
-              "api_max_errors": "Errors before all automatic calls pause",
-              "api_spacing": "Minimum spacing between automatic calls"
-            },
-            "data_description": {
-              "max_errors": "After this many consecutive errors a stop stops refreshing automatically (with a repair issue). The Refresh button always works and resumes the stop.",
-              "api_max_errors": "After this many consecutive errors (or on HTTP 429) all automatic calls pause for a while; the last data stays visible.",
-              "api_spacing": "Seconds between automatic OVapi calls, even with equal refresh frequencies. Manual refreshes never wait."
+              "ignore_activities": "Only when that person's phone reports its activity (companion app). Empty = always refresh."
             }
           }
         }
       },
-      "extra_options": {
-        "title": "Extra options",
-        "description": "Final settings for the chosen stops.",
+      "download": {
+        "title": "Getting the stop file"
+      },
+      "find": {
+        "title": "Searching stops"
+      },
+      "search": {
+        "title": "Add a stop",
+        "description": "{stepper}\n\n{intro}",
         "data": {
-          "direction_in_name": "Include the direction in the device name (to …)",
-          "stale_hours": "Hours before bus data counts as outdated",
-          "refresh_ndov": "NDOV data {ndov_days} days old (file of {ndov_date}): download again"
+          "query": "🔍 Address, stop name or TPC code",
+          "radius": "🔭 Search again within"
+        },
+        "sections": {
+          "map": {
+            "name": "🗺️ Select in map mode",
+            "description": "Move the pin to where you want to search. The circle is the search distance: drag its edge to change it.",
+            "data": {
+              "location": "Search area"
+            }
+          },
+          "more": {
+            "name": "⚙️ More options",
+            "data": {
+              "modes": "Transport",
+              "refresh_ndov": "🔄 Get the stop file again ({ndov_days} days old)"
+            }
+          }
+        },
+        "submit": "Search"
+      },
+      "which_stop": {
+        "title": "Which stop?",
+        "description": "{stepper}\n\n🔍 {count} stops found for ‘{query}’.",
+        "data": {
+          "stop": "Stop"
+        }
+      },
+      "select_stop": {
+        "title": "Choose your stops",
+        "description": "{stepper}\n\n{intro}{notices}",
+        "data": {
+          "stops": "Stops"
+        },
+        "sections": {
+          "hidden": {
+            "name": "Not shown ({hidden_count})",
+            "description": "{hidden}"
+          }
+        }
+      },
+      "refresh": {
+        "title": "What do you use this stop for?",
+        "description": "{stepper}\n\n{intro}",
+        "data": {
+          "use": "🚏 Type of stop (use)"
         },
         "data_description": {
-          "direction_in_name": "On by default. Off: just the stop name (for example Voorbeeldstad, Markt); on: Voorbeeldstad, Markt to Station.",
-          "stale_hours": "Default 12 hours. After that stops show 'Data vernieuwen' and a stop icon with a question mark. Change later under Configure → Settings.",
-          "refresh_ndov": "Select this if the new or changed stop is not in the list. The configuration then starts over with the download."
+          "use": "Choose how often the departure times are refreshed."
+        },
+        "submit": "Next",
+        "sections": {
+          "more": {
+            "name": "⚙️ More options",
+            "data": {
+              "follow": "Use the zone approach for more up-to-date departure times",
+              "persons": "👥 Persons"
+            },
+            "data_description": {
+              "follow": "{following}"
+            }
+          }
         }
+      },
+      "edit_stop": {
+        "title": "Which stop?",
+        "description": "{stepper}",
+        "data": {
+          "stop": "Stop"
+        },
+        "sections": {
+          "place_1": {
+            "name": "{place_1}",
+            "data": {
+              "stop": "Stop"
+            }
+          },
+          "place_2": {
+            "name": "{place_2}",
+            "data": {
+              "stop": "Stop"
+            }
+          },
+          "place_3": {
+            "name": "{place_3}",
+            "data": {
+              "stop": "Stop"
+            }
+          },
+          "place_4": {
+            "name": "{place_4}",
+            "data": {
+              "stop": "Stop"
+            }
+          },
+          "place_5": {
+            "name": "{place_5}",
+            "data": {
+              "stop": "Stop"
+            }
+          },
+          "place_6": {
+            "name": "{place_6}",
+            "data": {
+              "stop": "Stop"
+            }
+          },
+          "place_7": {
+            "name": "{place_7}",
+            "data": {
+              "stop": "Stop"
+            }
+          },
+          "place_8": {
+            "name": "{place_8}",
+            "data": {
+              "stop": "Stop"
+            }
+          },
+          "place_9": {
+            "name": "{place_9}",
+            "data": {
+              "stop": "Stop"
+            }
+          },
+          "place_10": {
+            "name": "{place_10}",
+            "data": {
+              "stop": "Stop"
+            }
+          },
+          "place_11": {
+            "name": "{place_11}",
+            "data": {
+              "stop": "Stop"
+            }
+          },
+          "place_12": {
+            "name": "{place_12}",
+            "data": {
+              "stop": "Stop"
+            }
+          }
+        }
+      },
+      "edit_details": {
+        "title": "Edit stop",
+        "description": "{stepper}",
+        "data": {
+          "name": "🏷️ Name",
+          "lines": "🚌 Select specific timetables ({lines_count})",
+          "use": "🚏 Type of stop (use)"
+        },
+        "data_description": {
+          "use": "Choose how often the departure times are refreshed."
+        },
+        "sections": {
+          "more": {
+            "name": "⚙️ More options",
+            "data": {
+              "follow": "Use the zone approach for more up-to-date departure times",
+              "persons": "👥 Persons",
+              "destinations": "🏁 Only destinations containing"
+            },
+            "data_description": {
+              "follow": "{following}",
+              "destinations": "For example: Station, North. Empty = all destinations."
+            }
+          }
+        },
+        "submit": "Save"
+      },
+      "custom": {
+        "title": "Set it up myself",
+        "description": "{stepper}",
+        "data": {
+          "schedule": "⏰ Fixed schedule",
+          "empty": "📭 Refresh when there are no departures left"
+        },
+        "data_description": {
+          "schedule": "Also with nobody near."
+        },
+        "sections": {
+          "zone": {
+            "name": "🚶 Near the stop",
+            "data": {
+              "zone": "Refresh when someone is near",
+              "approach": "Only when someone comes closer",
+              "interval": "How often",
+              "stop_after": "Stop after"
+            }
+          }
+        },
+        "submit": "Next"
+      },
+      "not_in_use": {
+        "title": "Stop not in use?",
+        "description": "{stepper}\n\n{warning}",
+        "data": {
+          "next": "What do you want to do?"
+        },
+        "submit": "Next"
       }
     },
     "error": {
-      "address_not_found": "Address not found by PDOK.",
-      "cannot_connect": "Connection failed (PDOK or OVapi). See the log.",
-      "tpc_not_found": "OVapi doesn't know this TPC code. Check the code; you can test it at v0.ovapi.nl/tpc/ followed by the code.",
-      "invalid_tpc": "No valid TPC code found (at most 20 codes).",
-      "no_selection": "Choose at least one direction.",
-      "place_not_found": "Place or address not found at PDOK."
-    },
-    "abort": {
-      "no_stops": "No stops found within this radius.",
-      "already_configured": "This stop was already added.",
-      "no_stops_configured": "No stops configured yet.",
-      "chb_failed": "The stops could not be looked up (the NDOV Loket stop file is unavailable). Try again later or add a stop via 'Enter TPC codes'."
+      "place_not_found": "Nothing found for ‘{query}’. Check the town and the spelling, or choose on the map below.",
+      "no_stops": "No new stop found within {radius} m. Search again below with a larger distance, or choose on the map.",
+      "no_stops_max": "No new stop found within {radius} m, the largest search distance. Try another address or choose on the map.",
+      "cannot_connect": "Searching does not work now, one of the services does not answer. Try again in a moment.",
+      "chb_failed": "The stop file could not be downloaded. Try again later, or type a TPC code.",
+      "tpc_not_found": "OVapi does not know this TPC code.",
+      "invalid_tpc": "Not a valid TPC code (at most 20 codes).",
+      "already_added": "You have already added this stop.",
+      "no_selection": "Choose at least one stop.",
+      "nothing_selected": "Tick the stops you want to remove.",
+      "one_stop": "You chose a stop in more than one town. Choose one.",
+      "choose_stop": "Choose a stop."
     },
     "progress": {
-      "download": "The stop file from NDOV Loket is being downloaded (~13 MB). This only happens the first time and then every 14 days; progress is shown as a percentage in the circle.",
-      "unpack": "The stop file is being unpacked (~300 MB of XML, streamed) and converted to a compact index. This can take a few minutes on a Raspberry Pi; progress is shown as a percentage in the circle.",
-      "load_stops": "Looking up the bus stops in your zone and checking them live with OVapi."
+      "download": "Downloading.\nThe index holds all stop information in the Netherlands.",
+      "find": "Checking the stops nearby live."
+    },
+    "abort": {
+      "already_configured": "Already configured. Add stops via Configure.",
+      "single_instance_allowed": "Already configured. Add stops via Configure.",
+      "no_stops_configured": "There are no stops yet.",
+      "stop_saved": "{heading}\n\n{stepper}{success}\n\n{summary}"
+    },
+    "create_entry": {
+      "default": "{stepper}\n\n{heading}\n\n{success}\n\n{summary}\n\nChoose the entity name, that is how the stop is saved."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "OV Timetables",
+        "description": "{stepper}",
+        "menu_options": {
+          "search": "➕ Add a stop",
+          "edit_stop": "✏️ Edit a stop",
+          "marker": "🗺️ Move the marker",
+          "remove_stops": "🗑️ Remove stops",
+          "settings": "⚙️ Settings"
+        },
+        "menu_option_descriptions": {
+          "search": "Use an address, stop name, TPC code or select on a map.",
+          "edit_stop": "Name, active lines and other settings.",
+          "marker": "Change the GPS coordinates, adjust how it shows on the map.",
+          "remove_stops": "Remove several at once or one specific stop.",
+          "settings": "Adjust the zone approach, travel days, display and error protection."
+        }
+      },
+      "marker": {
+        "title": "Move the marker",
+        "description": "{stepper}{name}",
+        "data": {
+          "marker": "Place on the map",
+          "marker_reset": "↩️ Reset the marker, put it back at the original coordinates."
+        },
+        "submit": "Save"
+      },
+      "remove_stops": {
+        "title": "Remove stops",
+        "description": "{stepper}⚠️ The device and entities of a stop disappear too.",
+        "data": {
+          "remove": "Stops"
+        },
+        "submit": "Remove",
+        "sections": {
+          "place_1": {
+            "name": "{place_1}",
+            "data": {
+              "remove": "Stops"
+            }
+          },
+          "place_2": {
+            "name": "{place_2}",
+            "data": {
+              "remove": "Stops"
+            }
+          },
+          "place_3": {
+            "name": "{place_3}",
+            "data": {
+              "remove": "Stops"
+            }
+          },
+          "place_4": {
+            "name": "{place_4}",
+            "data": {
+              "remove": "Stops"
+            }
+          },
+          "place_5": {
+            "name": "{place_5}",
+            "data": {
+              "remove": "Stops"
+            }
+          },
+          "place_6": {
+            "name": "{place_6}",
+            "data": {
+              "remove": "Stops"
+            }
+          },
+          "place_7": {
+            "name": "{place_7}",
+            "data": {
+              "remove": "Stops"
+            }
+          },
+          "place_8": {
+            "name": "{place_8}",
+            "data": {
+              "remove": "Stops"
+            }
+          },
+          "place_9": {
+            "name": "{place_9}",
+            "data": {
+              "remove": "Stops"
+            }
+          },
+          "place_10": {
+            "name": "{place_10}",
+            "data": {
+              "remove": "Stops"
+            }
+          },
+          "place_11": {
+            "name": "{place_11}",
+            "data": {
+              "remove": "Stops"
+            }
+          },
+          "place_12": {
+            "name": "{place_12}",
+            "data": {
+              "remove": "Stops"
+            }
+          }
+        }
+      },
+      "settings": {
+        "title": "Settings",
+        "description": "{stepper}",
+        "sections": {
+          "follow": {
+            "name": "🚶 Zone approach (uses location data)",
+            "data": {
+              "persons": "👥 Which persons to follow?",
+              "ignore_activities": "🙈 Do not refresh during"
+            },
+            "data_description": {
+              "persons": "Applies to every stop without a choice of its own.",
+              "ignore_activities": "Only when that person's phone reports its activity (companion app). Empty = always refresh."
+            }
+          },
+          "presence": {
+            "name": "📏 Zone",
+            "data": {
+              "radius": "📏 Near means within",
+              "zone_cooldown": "Cool-down between visits"
+            },
+            "data_description": {
+              "radius": "Stops with their own radius keep it.",
+              "zone_cooldown": "A new visit only starts after nobody was near for this long."
+            }
+          },
+          "workdays": {
+            "name": "📅 Travel day sensor (optional)",
+            "data": {
+              "workday_entity": "When this sensor is off, we no longer refresh the departure times in rush hours. For example a calendar or workday sensor."
+            }
+          },
+          "display": {
+            "name": "📊 Display and events",
+            "data": {
+              "stale_hours": "Data is out of date after",
+              "delay_event_minutes": "Report a delay from",
+              "minute_updates": "Update the minutes until departure every minute",
+              "live_only": "Live departures first",
+              "line_sensors": "A sensor per line",
+              "map_logo": "Logo on the map"
+            },
+            "data_description": {
+              "delay_event_minutes": "The Departure events entity reports a bus that gets this much extra delay.",
+              "live_only": "With a live departure, an earlier one without a live vehicle does not count. Without live departures the timetable applies."
+            }
+          },
+          "protection": {
+            "name": "🛡️ Error protection",
+            "data": {
+              "max_errors": "Errors before a stop pauses",
+              "api_max_errors": "Errors before everything pauses",
+              "api_spacing": "Time between automatic calls"
+            }
+          }
+        },
+        "submit": "Save"
+      },
+      "download": {
+        "title": "Getting the stop file"
+      },
+      "find": {
+        "title": "Searching stops"
+      },
+      "search": {
+        "title": "Add a stop",
+        "description": "{stepper}\n\n{intro}",
+        "data": {
+          "query": "🔍 Address, stop name or TPC code",
+          "radius": "🔭 Search again within"
+        },
+        "sections": {
+          "map": {
+            "name": "🗺️ Select in map mode",
+            "description": "Type an address above or move the pin: they follow each other. Drag the edge of the circle for the search distance.",
+            "data": {
+              "location": "Search area"
+            }
+          },
+          "more": {
+            "name": "⚙️ More options",
+            "data": {
+              "modes": "Transport",
+              "refresh_ndov": "🔄 Get the stop file again ({ndov_days} days old)"
+            }
+          }
+        },
+        "submit": "Search"
+      },
+      "which_stop": {
+        "title": "Which stop?",
+        "description": "{stepper}\n\n🔍 {count} stops found for ‘{query}’.",
+        "data": {
+          "stop": "Stop"
+        }
+      },
+      "select_stop": {
+        "title": "Choose your stops",
+        "description": "{stepper}\n\n{intro}{notices}",
+        "data": {
+          "stops": "Stops"
+        },
+        "sections": {
+          "hidden": {
+            "name": "Not shown ({hidden_count})",
+            "description": "{hidden}"
+          }
+        }
+      },
+      "refresh": {
+        "title": "What do you use this stop for?",
+        "description": "{stepper}\n\n{intro}",
+        "data": {
+          "use": "🚏 Type of stop (use)"
+        },
+        "data_description": {
+          "use": "Choose how often the departure times are refreshed."
+        },
+        "submit": "Next",
+        "sections": {
+          "more": {
+            "name": "⚙️ More options",
+            "data": {
+              "follow": "Use the zone approach for more up-to-date departure times",
+              "persons": "👥 Persons"
+            },
+            "data_description": {
+              "follow": "{following}"
+            }
+          }
+        }
+      },
+      "edit_stop": {
+        "title": "Which stop?",
+        "description": "{stepper}",
+        "data": {
+          "stop": "Stop"
+        },
+        "sections": {
+          "place_1": {
+            "name": "{place_1}",
+            "data": {
+              "stop": "Stop"
+            }
+          },
+          "place_2": {
+            "name": "{place_2}",
+            "data": {
+              "stop": "Stop"
+            }
+          },
+          "place_3": {
+            "name": "{place_3}",
+            "data": {
+              "stop": "Stop"
+            }
+          },
+          "place_4": {
+            "name": "{place_4}",
+            "data": {
+              "stop": "Stop"
+            }
+          },
+          "place_5": {
+            "name": "{place_5}",
+            "data": {
+              "stop": "Stop"
+            }
+          },
+          "place_6": {
+            "name": "{place_6}",
+            "data": {
+              "stop": "Stop"
+            }
+          },
+          "place_7": {
+            "name": "{place_7}",
+            "data": {
+              "stop": "Stop"
+            }
+          },
+          "place_8": {
+            "name": "{place_8}",
+            "data": {
+              "stop": "Stop"
+            }
+          },
+          "place_9": {
+            "name": "{place_9}",
+            "data": {
+              "stop": "Stop"
+            }
+          },
+          "place_10": {
+            "name": "{place_10}",
+            "data": {
+              "stop": "Stop"
+            }
+          },
+          "place_11": {
+            "name": "{place_11}",
+            "data": {
+              "stop": "Stop"
+            }
+          },
+          "place_12": {
+            "name": "{place_12}",
+            "data": {
+              "stop": "Stop"
+            }
+          }
+        }
+      },
+      "edit_details": {
+        "title": "Edit stop",
+        "description": "{stepper}",
+        "data": {
+          "name": "🏷️ Name",
+          "lines": "🚌 Select specific timetables ({lines_count})",
+          "use": "🚏 Type of stop (use)"
+        },
+        "data_description": {
+          "use": "Choose how often the departure times are refreshed."
+        },
+        "sections": {
+          "more": {
+            "name": "⚙️ More options",
+            "data": {
+              "follow": "Use the zone approach for more up-to-date departure times",
+              "persons": "👥 Persons",
+              "destinations": "🏁 Only destinations containing"
+            },
+            "data_description": {
+              "follow": "{following}",
+              "destinations": "For example: Station, North. Empty = all destinations."
+            }
+          }
+        },
+        "submit": "Save"
+      },
+      "custom": {
+        "title": "Set it up myself",
+        "description": "{stepper}",
+        "data": {
+          "schedule": "⏰ Fixed schedule",
+          "empty": "📭 Refresh when there are no departures left"
+        },
+        "data_description": {
+          "schedule": "Also with nobody near."
+        },
+        "sections": {
+          "zone": {
+            "name": "🚶 Near the stop",
+            "data": {
+              "zone": "Refresh when someone is near",
+              "approach": "Only when someone comes closer",
+              "interval": "How often",
+              "stop_after": "Stop after"
+            }
+          }
+        },
+        "submit": "Next"
+      },
+      "not_in_use": {
+        "title": "Stop not in use?",
+        "description": "{stepper}\n\n{warning}",
+        "data": {
+          "next": "What do you want to do?"
+        },
+        "submit": "Next"
+      }
+    },
+    "error": {
+      "place_not_found": "Nothing found for ‘{query}’. Check the town and the spelling, or choose on the map below.",
+      "no_stops": "No new stop found within {radius} m. Search again below with a larger distance, or choose on the map.",
+      "no_stops_max": "No new stop found within {radius} m, the largest search distance. Try another address or choose on the map.",
+      "cannot_connect": "Searching does not work now, one of the services does not answer. Try again in a moment.",
+      "chb_failed": "The stop file could not be downloaded. Try again later, or type a TPC code.",
+      "tpc_not_found": "OVapi does not know this TPC code.",
+      "invalid_tpc": "Not a valid TPC code (at most 20 codes).",
+      "already_added": "You have already added this stop.",
+      "no_selection": "Choose at least one stop.",
+      "nothing_selected": "Tick the stops you want to remove.",
+      "one_stop": "You chose a stop in more than one town. Choose one.",
+      "choose_stop": "Choose a stop."
+    },
+    "progress": {
+      "download": "Downloading.\nThe index holds all stop information in the Netherlands.",
+      "find": "Checking the stops nearby live."
+    },
+    "abort": {
+      "no_stops_configured": "There are no stops yet.",
+      "stops_added": "{stepper}\n\n{heading}\n\n{success}\n\n{summary}",
+      "stop_saved": "{heading}\n\n{stepper}{success}\n\n{summary}",
+      "marker_saved": "{heading}\n\n{stepper}{success}",
+      "stops_removed": "{stepper}{success}\n\n{summary}",
+      "settings_saved": "{stepper}{success}\n\n{summary}"
     }
   },
   "entity": {
@@ -431,19 +681,19 @@
         "name": "Departures"
       },
       "last_update": {
-        "name": "Updated"
+        "name": "Departures updated"
       },
       "distance_m": {
         "name": "Distance to home"
       },
       "stop_code": {
-        "name": "NDOV stop code (quay)"
+        "name": "Stop code NDOV"
       },
       "tpc_code": {
-        "name": "OVapi timing point code"
+        "name": "Stop code OVapi"
       },
       "fetched_departures": {
-        "name": "Fetched departures"
+        "name": "Departures fetched"
       },
       "lines": {
         "name": "Lines"
@@ -463,8 +713,11 @@
       "line": {
         "name": "Line {line}"
       },
-      "leave_home": {
-        "name": "Leave home"
+      "schedule": {
+        "name": "Schedule"
+      },
+      "departures_remaining_today": {
+        "name": "Departures remaining"
       }
     },
     "button": {
@@ -484,6 +737,8 @@
           "hourly": "Hourly",
           "every_30_min_06_09": "Every 30 min (06–09)",
           "every_30_min_16_19": "Every 30 min (16–19)",
+          "every_30_min_rush": "Every 30 min (06–09 and 16–19)",
+          "hourly_and_30_min_rush": "Hourly, every 30 min in rush hours",
           "every_5_min": "Every 5 min",
           "every_5_min_rush": "Every 5 min (06–09 and 16–19)"
         }
@@ -533,7 +788,11 @@
         "name": "Paused"
       },
       "live_departure": {
-        "name": "Live departure"
+        "name": "Driving vehicle",
+        "state": {
+          "on": "GPS",
+          "off": "Unknown"
+        }
       }
     },
     "event": {
@@ -544,8 +803,36 @@
             "state": {
               "cancelled": "Cancelled",
               "delayed": "Delayed",
-              "live": "Live"
+              "live": "Live",
+              "none": "None"
             }
+          }
+        }
+      },
+      "notifications": {
+        "name": "Notifications",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "new": "New notification",
+              "ended": "Notification ended",
+              "none": "None"
+            }
+          },
+          "message": {
+            "name": "Notification"
+          },
+          "from": {
+            "name": "Valid from"
+          },
+          "until": {
+            "name": "Valid until"
+          },
+          "count": {
+            "name": "Number of notifications"
+          },
+          "other_messages": {
+            "name": "Other notifications"
           }
         }
       }
@@ -582,11 +869,11 @@
   "issues": {
     "ndov_outdated": {
       "title": "NDOV stop file is outdated",
-      "description": "The stop file is {days} days old (limit: {limit} days). New or changed stops may be missing. Open Configure → Search stops and tick *download again* to refresh it."
+      "description": "The stop file is {days} days old (limit: {limit} days). New or changed stops may be missing. Open Configure → Add a stop → More options and tick *Get the stop file again* to refresh it."
     },
     "stop_paused": {
       "title": "Stop {name} is paused",
-      "description": "After {errors} consecutive errors this stop no longer refreshes automatically. Press the stop's *Refresh* button (or use the *Refresh stop* action) to try again; on success the stop resumes."
+      "description": "After {errors} consecutive errors this stop no longer refreshes automatically. It tries again by itself at 06:00, 12:00 and 18:00. Sooner is possible too: press the stop's *Refresh* button (or use the *Refresh stop* action). On success the stop resumes."
     },
     "api_paused": {
       "title": "OVapi is paused for a while",
@@ -594,11 +881,11 @@
     },
     "stop_no_departures": {
       "title": "No departures at stop {name}",
-      "description": "OVapi has not returned a single departure for {name} for {days} days. The stop may have been closed, moved or renumbered. Search the stop again under Configure → Search stops and replace this one."
+      "description": "OVapi has not returned a single departure for {name} for {days} days. The stop may have been closed, moved or renumbered. Search the stop again under Configure → Add a stop and remove the old one."
     },
     "ovapi_tls_failed": {
       "title": "OVapi certificate not accepted",
-      "description": "The certificate presented by v0.ovapi.nl could not be verified: it is not from a trusted authority, has expired, or is not issued for OVapi (ovapi.nl or 1313.nl). To protect your data no departures are fetched over this connection. This has to be fixed on OVapi's side; the issue disappears by itself on the first refresh that works again. Details are in the diagnostics (OVapi bus departures → ⋮ → Download diagnostics)."
+      "description": "The certificate presented by v0.ovapi.nl could not be verified: it is not from a trusted authority, has expired, or is not issued for OVapi (ovapi.nl or 1313.nl). To protect your data no departures are fetched over this connection. This has to be fixed on OVapi's side; the issue disappears by itself on the first refresh that works again. Details are in the diagnostics (OV Timetables → ⋮ → Download diagnostics)."
     }
   },
   "selector": {
@@ -609,8 +896,35 @@
         "hourly": "Hourly",
         "every_30_min_06_09": "Every 30 min (06–09)",
         "every_30_min_16_19": "Every 30 min (16–19)",
+        "every_30_min_rush": "Every 30 min (06–09 and 16–19)",
+        "hourly_and_30_min_rush": "Hourly, every 30 min in rush hours",
         "every_5_min": "Every 5 min",
         "every_5_min_rush": "Every 5 min (06–09 and 16–19)"
+      }
+    },
+    "mode": {
+      "options": {
+        "bus": "🚌 Bus",
+        "tram": "🚋 Tram",
+        "metro": "🚇 Metro",
+        "boat": "⛴️ Ferry"
+      }
+    },
+    "activity": {
+      "options": {
+        "in_vehicle": "🚗 In a vehicle",
+        "on_bicycle": "🚲 Cycling",
+        "walking": "🚶 Walking",
+        "running": "🏃 Running",
+        "still": "🧍 Standing still"
+      }
+    },
+    "unit": {
+      "unit_of_measurement": {
+        "m": "m",
+        "min": "min",
+        "h": "h",
+        "s": "s"
       }
     },
     "zone_refresh": {
@@ -630,23 +944,9 @@
         "120_min": "120 min",
         "unlimited": "Unlimited"
       }
-    },
-    "profile": {
-      "options": {
-        "keep": "Keep the current settings",
-        "default": "General defaults (Configure → Settings)",
-        "near_home": "Stop near home: refresh when you walk to it",
-        "commute_morning": "Commute, morning: every 30 min 06–09 + when you walk to it",
-        "commute_evening": "Commute, evening: every 30 min 16–19 + when you walk to it",
-        "board": "Departure board: hourly and when the board runs empty (06–22)",
-        "occasional": "Now and then: only the Refresh button or your own automation"
-      }
     }
   },
   "exceptions": {
-    "stops_without_live_data": {
-      "message": "{count} stops without live data at OVapi are not shown."
-    },
     "list_truncated": {
       "message": "⚠️ **The list is truncated: the nearest {shown} of {total} directions are shown. Reduce the search radius to see the rest.**"
     },
@@ -661,6 +961,15 @@
     },
     "none": {
       "message": "None"
+    },
+    "stop_closed": {
+      "message": "Closed"
+    },
+    "stop_closed_until": {
+      "message": "Closed until {date}"
+    },
+    "months": {
+      "message": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec"
     },
     "line_short": {
       "message": "Line {line}"
@@ -690,8 +999,275 @@
       "message": "{zone} is not a zone with a position."
     },
     "place_corrected": {
-      "message": "✏️ Spelling corrected: **{typed}** → **{found}**. Check the map and press Submit."
+      "message": "✏️ Spelling corrected: **{typed}** → **{found}**. Is this right? Then search again."
+    },
+    "flow_search_home": {
+      "message": "Search **{radius} m** around your Home Assistant address."
+    },
+    "flow_search_other": {
+      "message": "Add a stop by address, TPC code or stop name."
+    },
+    "flow_following_nobody": {
+      "message": "Nobody is followed now. You choose whom to follow under Settings."
+    },
+    "flow_everyone": {
+      "message": "everyone"
+    },
+    "flow_and": {
+      "message": "and"
+    },
+    "flow_line": {
+      "message": "line"
+    },
+    "flow_no_departures": {
+      "message": "no departures now"
+    },
+    "flow_all_lines": {
+      "message": "all lines"
+    },
+    "flow_lines": {
+      "message": "Lines"
+    },
+    "flow_refreshing": {
+      "message": "Refreshing"
+    },
+    "flow_persons": {
+      "message": "Persons"
+    },
+    "flow_activity": {
+      "message": "Activity"
+    },
+    "flow_zone": {
+      "message": "Zone approach"
+    },
+    "flow_manual_only": {
+      "message": "Only by hand"
+    },
+    "flow_stop_at": {
+      "message": "Stop {stop}"
+    },
+    "flow_towards": {
+      "message": "towards {destination}"
+    },
+    "flow_stops": {
+      "message": "{count} stops"
+    },
+    "flow_removed": {
+      "message": "{stops} removed"
+    },
+    "flow_not_during": {
+      "message": "Not during"
+    },
+    "flow_workdays": {
+      "message": "Travel day sensor"
+    },
+    "flow_applies_to": {
+      "message": "Applies to"
+    },
+    "flow_activity_in_vehicle": {
+      "message": "🚗 In a vehicle"
+    },
+    "flow_activity_on_bicycle": {
+      "message": "🚲 Cycling"
+    },
+    "flow_activity_walking": {
+      "message": "🚶 Walking"
+    },
+    "flow_activity_running": {
+      "message": "🏃 Running"
+    },
+    "flow_activity_still": {
+      "message": "🧍 Standing still"
+    },
+    "flow_one_stop": {
+      "message": "1 stop"
+    },
+    "flow_stop_to": {
+      "message": "{stop} to {destination}"
+    },
+    "flow_compass_n": {
+      "message": "N"
+    },
+    "flow_compass_ne": {
+      "message": "NE"
+    },
+    "flow_compass_e": {
+      "message": "E"
+    },
+    "flow_compass_se": {
+      "message": "SE"
+    },
+    "flow_compass_s": {
+      "message": "S"
+    },
+    "flow_compass_sw": {
+      "message": "SW"
+    },
+    "flow_compass_w": {
+      "message": "W"
+    },
+    "flow_compass_nw": {
+      "message": "NW"
+    },
+    "flow_still_active": {
+      "message": "{stops} still active"
+    },
+    "flow_none_left": {
+      "message": "No stops are set up any more."
+    },
+    "flow_other_places": {
+      "message": "Other"
+    },
+    "flow_whole_town": {
+      "message": "**{town}** is a whole town. Point out on the map where to search, or search around the centre."
+    },
+    "flow_assigned_bus": {
+      "message": "assigned bus lines"
+    },
+    "flow_assigned_tram": {
+      "message": "assigned tram lines"
+    },
+    "flow_assigned_metro": {
+      "message": "assigned metro lines"
+    },
+    "flow_assigned_boat": {
+      "message": "assigned ferries"
+    },
+    "flow_pin": {
+      "message": "Place on the map"
+    },
+    "flow_map_not_found": {
+      "message": "⚠️ Not found: ‘{query}’"
+    },
+    "flow_map_failed": {
+      "message": "⚠️ The address cannot be looked up right now."
+    },
+    "flow_map_code": {
+      "message": "🔢 A TPC code finds one stop. The map does not count then."
+    },
+    "timetable_next": {
+      "message": "{time} (Line {line}, timetable)"
+    },
+    "timetable_later": {
+      "message": "{day}/{month} {time} (Line {line}, timetable)"
+    },
+    "flow_home": {
+      "message": "Home"
+    },
+    "flow_following": {
+      "message": "Specify the persons for whom the zone approach should become active."
+    },
+    "flow_nobody": {
+      "message": "This stop follows nobody"
+    },
+    "flow_added": {
+      "message": "Added."
+    },
+    "flow_follow_in": {
+      "message": "You now follow {stops} in the province of {province}."
+    },
+    "flow_follow_now": {
+      "message": "You now follow {stops}."
+    },
+    "flow_use": {
+      "message": "Your choice sets when the departures are refreshed. You can always change it later."
+    },
+    "flow_use_home": {
+      "message": "🏠 This stop is in your home zone. With *Daily routine* only rush hours count, because everyone at home would always be near."
+    },
+    "flow_use_mixed": {
+      "message": "Your choice sets when the departures are refreshed.\n🏠 For stops in your home zone it does not matter who is near."
+    },
+    "flow_use_label": {
+      "message": "Use"
+    },
+    "flow_when_empty": {
+      "message": "When there are no departures left"
+    },
+    "flow_use_routine": {
+      "message": "📅 Daily routine"
+    },
+    "flow_use_routine_text": {
+      "message": "Around home, to work or school. In rush hours OV-api is called every 30 min."
+    },
+    "flow_use_occasional": {
+      "message": "👆 Now and then"
+    },
+    "flow_use_occasional_text": {
+      "message": "By an automation or with the button."
+    },
+    "flow_use_board": {
+      "message": "🖥️ Departure board"
+    },
+    "flow_use_board_text": {
+      "message": "New departures every hour."
+    },
+    "flow_use_custom": {
+      "message": "🔧 Set it up myself"
+    },
+    "flow_use_custom_text": {
+      "message": "As a tweaker I decide everything."
+    },
+    "flow_choose_stops": {
+      "message": "Select the stops you want to save from the results."
+    },
+    "flow_hidden_unknown": {
+      "message": "OVapi has no live departure times for these stops, so you cannot choose them."
+    },
+    "flow_hidden_failed": {
+      "message": "These stops could not be checked, because OVapi did not answer. Search again later."
+    },
+    "flow_unused": {
+      "message": "⚠️ seems not in use"
+    },
+    "flow_not_in_use_one": {
+      "message": "This stop seems not in use"
+    },
+    "flow_not_in_use_more": {
+      "message": "These stops seem not in use"
+    },
+    "flow_not_in_use_text": {
+      "message": "There are no lines in the timetable and no live departures. The stop may be closed, or nothing runs there for now."
+    },
+    "flow_search_again": {
+      "message": "🔍 Search for another stop"
+    },
+    "flow_search_again_text": {
+      "message": "back to the search screen"
+    },
+    "flow_skip_unused": {
+      "message": "➡️ Continue without"
+    },
+    "flow_skip_unused_text": {
+      "message": "only add the other chosen stops"
+    },
+    "flow_add_anyway": {
+      "message": "⚠️ Add anyway"
+    },
+    "flow_add_anyway_text": {
+      "message": "times appear only when something runs again"
+    },
+    "flow_saved": {
+      "message": "Saved"
+    },
+    "flow_saved_text": {
+      "message": "Changes apply right away."
+    },
+    "flow_zone_radius": {
+      "message": "Zone radius"
+    },
+    "flow_meters": {
+      "message": "{radius} meters"
+    },
+    "flow_nothing_changed": {
+      "message": "Nothing was changed."
+    },
+    "flow_on": {
+      "message": "On"
+    },
+    "flow_off": {
+      "message": "Off"
     }
   },
-  "title": "OVapi bus departures"
+  "title": "OV Timetables"
 }

@@ -22,16 +22,16 @@ def test_rd_to_wgs84_matches_reference_points():
         assert got_lat == pytest.approx(lat, abs=3e-5) and got_lon == pytest.approx(lon, abs=5e-5)
 
 
-def test_compass_label():
-    assert chb.compass_label(0) == "N ↑" and chb.compass_label(225) == "ZW ↙" and chb.compass_label(359) == "N ↑"
-    assert chb.compass_label(45) == "NO ↗" and chb.compass_label(-1) == "" and chb.compass_label(None) == ""
+def test_compass():
+    assert chb.compass(0) == ("↑", "n") and chb.compass(225) == ("↙", "sw") and chb.compass(359) == ("↑", "n")
+    assert chb.compass(45) == ("↗", "ne") and chb.compass(-1) is None and chb.compass(None) is None
 
 
 def test_parse_listing_takes_latest_pair_and_ignores_psa_for_chb():
     chb_url, psa_url, day = chb.parse_listing(listing_html(), "https://data.ndovloket.nl/haltes/")
     assert day == "2026-10-22"
-    assert chb_url == "http://data.ndovloket.nl/haltes/ExportCHB_2026-10-22.xml.gz"
-    assert psa_url == "http://data.ndovloket.nl/haltes/PassengerStopAssignmentExportCHB_2026-10-22.xml.gz"
+    assert chb_url == "https://data.ndovloket.nl/haltes/ExportCHB_2026-10-22.xml.gz"
+    assert psa_url == "https://data.ndovloket.nl/haltes/PassengerStopAssignmentExportCHB_2026-10-22.xml.gz"
     with pytest.raises(ValueError):
         chb.parse_listing("<html>leeg</html>", "http://x/")
     # relatieve links worden t.o.v. de lijst-URL opgelost; de verwijstabel is optioneel

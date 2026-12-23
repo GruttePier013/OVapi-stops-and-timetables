@@ -14,7 +14,7 @@ def normalize_stop(stop: dict[str, Any]) -> dict[str, Any] | None:
     codes = [str(c) for c in (codes or []) if str(c)]
     if not codes:
         return None
-    name = stop.get("name") or stop.get("stop_name") or stop.get("ovapi_name") or "Bushalte"
+    name = stop.get("name") or stop.get("stop_name") or stop.get("ovapi_name") or f"TPC {codes[0]}"
     lines = [str(line) for line in (stop.get("lines") or [])]
     destinations = [str(x) for x in (stop.get("destinations") or []) if str(x).strip()]
     return {**stop, "name": name, "tpc_codes": codes, "lines": lines, "destinations": destinations}

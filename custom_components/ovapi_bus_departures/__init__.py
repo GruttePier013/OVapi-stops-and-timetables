@@ -1,13 +1,13 @@
-"""OVapi bus departures: departure times of buses (and trams, metro, ferries) via OVapi."""
+"""OV Timetables: departure times of buses (and trams, metro, ferries) via OVapi."""
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
-from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
@@ -36,9 +36,11 @@ from .const import (
 )
 from .coordinator import DutchBusConfigEntry, DutchBusData, StopCoordinator, dead_issue_id, issue_id
 from .defaults import get_protection
+from .groups import async_group_stops, async_update_titles, stops_of_removed_groups
 from .health import get_health, get_trigger_log
 from .proximity import ProximityTracker
 from .services import async_register_services
+from .static_files import async_register_static
 from .stops import get_stops, stop_key
 from .texts import Texts
 
@@ -49,19 +51,20 @@ ISSUE_OVAPI_INSECURE = "ovapi_insecure"  # up to 1.1.0 (unverified fallback); on
 ISSUE_OVAPI_TLS_FAILED = "ovapi_tls_failed"  # OVapi certificate not accepted (see tls.py)
 STARTUP_PARALLEL = 5  # at most this many stops fetch at the same time during the first refresh
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-CARD_URL = f"{STATIC_URL}/ovapi-departure-board.js?v={INTEGRATION_VERSION}"  # the version busts browser caches
+CARD = "ovapi-departure-board.js"
+
+
+def card_url() -> str:
+    """The address of our script; it changes with the content, so a browser or phone never keeps an old one."""
+    content = (Path(__file__).parent / "static" / CARD).read_bytes()
+    return f"{STATIC_URL}/{CARD}?v={INTEGRATION_VERSION}-{hashlib.sha256(content).hexdigest()[:8]}"
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    # Public path for the stop pictures (entity_picture of the stop on the HA map)
-    if getattr(hass, "http", None) is not None:
-        await hass.http.async_register_static_paths(
-            [StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "static"), True)]
-        )
-        if "frontend" in hass.config.components:  # the departure board card, in every dashboard
-            from homeassistant.components.frontend import add_extra_js_url  # noqa: PLC0415
+    if await async_register_static(hass) and "frontend" in hass.config.components:  # the departure board card, in every dashboard
+        from homeassistant.components.frontend import add_extra_js_url  # noqa: PLC0415
 
-            add_extra_js_url(hass, CARD_URL)
+        add_extra_js_url(hass, await hass.async_add_executor_job(card_url))
 
     async_register_services(hass)
     return True
@@ -170,6 +173,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: DutchBusConfigEntry) -> 
             registry.async_remove(old.entity_id)
         if old.domain == "binary_sensor" and not unique_id.endswith("_paused"):  # the old 'person nearby' sensor
             registry.async_remove(old.entity_id)
+    entry.runtime_data.groups = await async_group_stops(hass, entry, {k: c.location for k, c in coordinators.items()})
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     # Start proximity only after the entities restored their settings (radius, on/off)
@@ -214,7 +218,7 @@ def _refreshes_by_itself(hass: HomeAssistant, coordinator: StopCoordinator) -> b
             return True
         return schedule != "never" or last("switch", "refresh_when_empty") == "on"
     except Exception:  # noqa: BLE001 - never let this check stop the integration from loading
-        _LOGGER.debug("Could not read the saved settings of %s, refreshing it once", coordinator.key, exc_info=True)
+        _LOGGER.debug("Could not read the saved settings of %s, refreshing it once", coordinator.log_name, exc_info=True)
         return True
 
 
@@ -291,10 +295,16 @@ RELOAD_OPTIONS = (CONF_STOPS, CONF_LINE_SENSORS)
 async def _async_options_updated(hass: HomeAssistant, entry: DutchBusConfigEntry) -> None:
     data = entry.runtime_data
     old, new = data.options, dict(entry.options)
+    if gone := set(stops_of_removed_groups(entry, data.groups)):  # a whole province was deleted: its stops go too
+        kept = [s for s in get_stops(entry) if stop_key(s) not in gone]
+        if len(kept) != len(get_stops(entry)):
+            hass.config_entries.async_update_entry(entry, options={**new, CONF_STOPS: kept})  # calls this again
+            return
     if any(old.get(key) != new.get(key) for key in RELOAD_OPTIONS):
         await hass.config_entries.async_reload(entry.entry_id)
         return
     data.options = new
+    async_update_titles(hass, entry, data.groups)  # after renaming a group
     protection = get_protection(new)
     data.api.configure(spacing=protection[CONF_API_SPACING], max_errors=protection[CONF_API_MAX_ERRORS])
     for coordinator in data.coordinators.values():

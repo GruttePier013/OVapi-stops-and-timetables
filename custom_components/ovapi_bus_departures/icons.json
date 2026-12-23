@@ -12,6 +12,12 @@
       },
       "next_departure": {
         "default": "mdi:bus-clock"
+      },
+      "schedule": {
+        "default": "mdi:timetable"
+      },
+      "departures_remaining_today": {
+        "default": "mdi:counter"
       }
     },
     "number": {
@@ -41,6 +47,19 @@
     "button": {
       "refresh": {
         "default": "mdi:refresh"
+      }
+    },
+    "event": {
+      "notifications": {
+        "default": "mdi:message-alert-outline"
+      }
+    },
+    "binary_sensor": {
+      "live_departure": {
+        "default": "mdi:crosshairs-question",
+        "state": {
+          "on": "mdi:crosshairs-gps"
+        }
       }
     }
   },

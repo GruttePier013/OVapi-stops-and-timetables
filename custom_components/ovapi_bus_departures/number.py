@@ -6,7 +6,7 @@ import math
 from homeassistant.components.number import NumberMode, RestoreNumber
 from homeassistant.const import EntityCategory, UnitOfLength, UnitOfTime
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import (
     CONF_DEFAULT_RADIUS,
@@ -24,10 +24,11 @@ from .sensor import DutchBusEntity
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: DutchBusConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant, entry: DutchBusConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
-    coordinators = entry.runtime_data.coordinators.values()
-    async_add_entities([*(ProximityRadius(c) for c in coordinators), *(WalkingTime(c) for c in coordinators)])
+    groups = entry.runtime_data.groups
+    for c in entry.runtime_data.coordinators.values():
+        async_add_entities([ProximityRadius(c), WalkingTime(c)], config_subentry_id=groups.get(c.key))
 
 
 class ProximityRadius(DutchBusEntity, RestoreNumber):
@@ -74,7 +75,7 @@ def default_walking_time(hass: HomeAssistant, coordinator: StopCoordinator) -> i
 
 
 class WalkingTime(DutchBusEntity, RestoreNumber):
-    """Walking time from home to the stop; 0 = not a stop you walk to (no 'Leave home' time)."""
+    """Walking time from home to the stop; 0 = not a stop you walk to. Assist uses it."""
 
     _attr_entity_category = EntityCategory.CONFIG
     _attr_native_min_value = 0
@@ -101,10 +102,10 @@ class WalkingTime(DutchBusEntity, RestoreNumber):
             self._attr_native_value = default_walking_time(self.hass, self.coordinator)
         self.coordinator.walking_time_min = int(self._attr_native_value or 0)
         if self.coordinator.walking_time_min:
-            self.coordinator.async_update_listeners()  # 'Leave home' was written before this value was known
+            self.coordinator.async_update_listeners()
 
     async def async_set_native_value(self, value: float) -> None:
         self._attr_native_value = int(value)
         self.coordinator.walking_time_min = int(value)
         self.async_write_ha_state()
-        self.coordinator.async_update_listeners()  # 'Leave home' follows right away
+        self.coordinator.async_update_listeners()

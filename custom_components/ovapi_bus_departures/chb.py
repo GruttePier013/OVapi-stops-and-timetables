@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import unicodedata
 import xml.etree.ElementTree as ET
 import zlib
 from collections.abc import Callable, Iterable, Iterator
@@ -25,10 +26,12 @@ from urllib.parse import urljoin, urlparse
 
 from .parser import distance_m
 
-LISTING_URLS = ("https://data.ndovloket.nl/haltes/", "http://data.ndovloket.nl/haltes/")
+NDOV = "https://data.ndovloket.nl/"  # only over a verified connection: there is no way back to http
+LISTING_URL = f"{NDOV}haltes/"
 INDEX_VERSION = 2  # 2: also has tram, metro and ferry (column 9 = transport types)
 MODES = ("bus", "tram", "metro", "boat")
 CHUNK = 1 << 18
+MAX_FIELD_BYTES = 16 << 20  # the real fields are a few hundred bytes; refuse one that fills the memory
 MAX_UNPACKED_BYTES = 2 * 1024**3  # the real file unpacks to ~300 MB; refuse a gzip bomb
 
 _CHB_LINK = re.compile(r'href="([^"]*?(?<![A-Za-z])ExportCHB_(\d{4}-\d{2}-\d{2})\.xml\.gz)"')
@@ -38,25 +41,16 @@ _INACTIVE = {"plan", "expired", "unavailable", "outofuse", "deleted"}
 
 Progress = Callable[[float], None]
 
-# rijrichting (graden, 0 = noord) -> (pijl, Nederlandse windrichting)
-_COMPASS = (
-    ("↑", "N"), ("↗", "NO"), ("→", "O"), ("↘", "ZO"),
-    ("↓", "Z"), ("↙", "ZW"), ("←", "W"), ("↖", "NW"),
-)
+# rijrichting (graden, 0 = noord) -> (pijl, sleutel van de vertaalde windrichting)
+_COMPASS = (("↑", "n"), ("↗", "ne"), ("→", "e"), ("↘", "se"), ("↓", "s"), ("↙", "sw"), ("←", "w"), ("↖", "nw"))
 
 
 # ---------------------------------------------------------------------- hulpfuncties
-def compass_label(bearing: int | float | None) -> str:
-    """'ZW ↙' for the heading right after the stop; empty if unknown."""
+def compass(bearing: int | float | None) -> tuple[str, str] | None:
+    """('↙', 'sw') for the heading right after the stop; None if unknown."""
     if bearing is None or bearing < 0:
-        return ""
-    arrow, name = _COMPASS[int(((bearing % 360) + 22.5) // 45) % 8]
-    return f"{name} {arrow}"
-
-
-def compass_name(bearing: int | float | None) -> str:
-    """'ZW' (without arrow), for use in a name."""
-    return compass_label(bearing).split(" ")[0]
+        return None
+    return _COMPASS[int(((bearing % 360) + 22.5) // 45) % 8]
 
 
 def rd_to_wgs84(x: float, y: float) -> tuple[float, float]:
@@ -76,6 +70,12 @@ def rd_to_wgs84(x: float, y: float) -> tuple[float, float]:
     return lat, lon
 
 
+def same_site(url: str, base: str) -> bool:
+    """Is a link on a page of the same site, over the same kind of connection?"""
+    link, page = urlparse(url), urlparse(base)
+    return (link.scheme, link.netloc) == (page.scheme, page.netloc)
+
+
 def parse_listing(html: str, base: str) -> tuple[str, str | None, str]:
     """(ExportCHB url, PassengerStopAssignment url or None, date) from the directory listing; the newest date."""
     chb = max(_CHB_LINK.findall(html), key=lambda m: m[1], default=None)
@@ -84,8 +84,7 @@ def parse_listing(html: str, base: str) -> tuple[str, str | None, str]:
     psa_all = _PSA_LINK.findall(html)
     psa = max([m for m in psa_all if m[1] == chb[1]] or psa_all, key=lambda m: m[1], default=None)
     chb_url, psa_url = urljoin(base, chb[0]), (urljoin(base, psa[0]) if psa else None)
-    host = urlparse(base).hostname
-    if any(urlparse(u).hostname != host for u in (chb_url, psa_url) if u):
+    if any(not same_site(u, base) for u in (chb_url, psa_url) if u):
         raise ValueError("The NDOV Loket listing points to another host")  # only download from the host we asked
     return chb_url, psa_url, chb[1]
 
@@ -135,7 +134,7 @@ def _iter_xml(path: Path, progress: Progress | None) -> Iterator[ET.Element]:
                     parent.remove(el)
 
     inflater = zlib.decompressobj(zlib.MAX_WBITS | 16)  # gzip
-    done, last, unpacked = 0, -1.0, 0
+    done, last, unpacked, silent = 0, -1.0, 0, 0
     with path.open("rb") as fh:
         while chunk := fh.read(CHUNK):
             done += len(chunk)
@@ -148,7 +147,12 @@ def _iter_xml(path: Path, progress: Progress | None) -> Iterator[ET.Element]:
                 parser.feed(out)
                 data = inflater.unconsumed_tail
                 # handle the events per piece of output: a well-compressed chunk can unpack to many MB
-                yield from closed(cast("Iterator[tuple[str, ET.Element]]", parser.read_events()))
+                silent += len(out)
+                for el in closed(cast("Iterator[tuple[str, ET.Element]]", parser.read_events())):
+                    silent = 0
+                    yield el
+                if silent > MAX_FIELD_BYTES:
+                    raise ValueError("Unexpected data in the stop file")
             fraction = done / size
             if progress and fraction - last >= 0.005:
                 last = fraction
@@ -329,6 +333,59 @@ def tpc_candidates(quay_code: str, psa: dict[str, list[str]]) -> list[str]:
     return codes
 
 
+def _plain(text: str) -> list[str]:
+    """Words without accents and punctuation: 'Café 't Hoekje' -> ['cafe', 't', 'hoekje']."""
+    folded = unicodedata.normalize("NFKD", text.casefold())
+    return "".join(c if c.isalnum() else " " for c in folded if not unicodedata.combining(c)).split()
+
+
+def find_stops(
+    index: dict[str, Any], query: str, lat: float, lon: float, modes: Iterable[str] = ("bus",), limit: int = 25
+) -> list[dict[str, Any]]:
+    """Stops whose name matches ``query`` ('neude', 'neude utrecht'), one per name and town.
+
+    Every word must start a word of the name or the town, and at least one must be in the name. Stops called
+    exactly that come first, then the nearest to (lat, lon). With the town in the query ('neude utrecht') an exact
+    name is the answer and the rest is left out. A query that is just a town gives nothing, unless a stop is
+    called that: a town is a place to search in, not a stop.
+    """
+    words = _plain(query)
+    if not words:
+        return []
+    wanted = set(modes) or {"bus"}
+    groups: dict[tuple[str, str], dict[str, Any]] = {}
+    split: dict[str, list[str]] = {}  # names and towns repeat a lot
+    is_town = with_town = False
+    for row in index["quays"]:
+        _quay, _place, name, town, _side, qlat, qlon = row[:7]
+        town_words = split.setdefault(town, _plain(town))
+        is_town = is_town or town_words == words
+        kinds = (row[8] if len(row) > 8 else "bus").split(",")
+        if not wanted & set(kinds):
+            continue
+        name_words = split.setdefault(name, _plain(name))
+        in_name = [w for w in words if any(n.startswith(w) for n in name_words)]
+        if not in_name or not all(w in in_name or any(t.startswith(w) for t in town_words) for w in words):
+            continue
+        group = groups.setdefault(
+            (name, town), {"name": name, "town": town, "points": [], "mode": kinds[0], "exact": False}
+        )
+        group["points"].append((qlat, qlon))
+        rest = [w for w in words if w not in town_words or w in name_words]
+        group["exact"] = group["exact"] or name_words in (words, rest)
+        with_town = with_town or (name_words == rest != words)
+    found = list(groups.values())
+    if is_town or with_town:
+        found = [g for g in found if g["exact"]]
+    for group in found:
+        points = group.pop("points")
+        # a quay, not the average: one name can be used at both ends of a town
+        group["lat"], group["lon"] = min(points, key=lambda p: distance_m(lat, lon, *p))
+        group["distance_m"] = round(distance_m(lat, lon, group["lat"], group["lon"]))
+    found.sort(key=lambda g: (not g["exact"], g["distance_m"], g["name"], g["town"]))
+    return found[:limit]
+
+
 def find_quays(
     index: dict[str, Any], lat: float, lon: float, radius_m: float, limit: int = 60, modes: Iterable[str] = ("bus",)
 ) -> list[dict[str, Any]]:
@@ -363,6 +420,7 @@ def find_quays(
                 "lat": qlat,
                 "lon": qlon,
                 "bearing": bearing,
+                "mode": (_rest[0] if _rest else "bus").split(",")[0],
                 "distance_m": round(d),
                 "tpc_candidates": tpc_candidates(quay, psa),
             }

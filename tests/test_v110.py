@@ -7,6 +7,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 
 from custom_components.ovapi_bus_departures.const import DOMAIN
+from custom_components.ovapi_bus_departures.coordinator import dead_issue_id
 from custom_components.ovapi_bus_departures.parser import journey_states
 from custom_components.ovapi_bus_departures.stops import stop_key
 
@@ -156,7 +157,8 @@ async def test_stop_without_any_departure_for_days_gets_a_repair_issue(hass, aio
     empty = {"99900421": {"Stop": {"TimingPointName": "Leeg", "TimingPointTown": "X"}, "Passes": {}}}
     aioclient_mock.get(URL.format("99900421"), json=empty)
     await setup(hass, entry([{"tpc_codes": ["99900421"], "name": "Leeg"}]))
-    issue_id = "stop_no_departures_99900421"
+    issue_id = dead_issue_id("99900421")
+    assert "99900421" not in issue_id  # Home Assistant puts these ids in the diagnostics
     assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None  # just now: not yet
     freezer.tick(timedelta(days=8))
     await hass.services.async_call(DOMAIN, "refresh", {}, blocking=True)
@@ -173,25 +175,39 @@ def test_stop_key_prefers_the_stored_key():
     assert stop_key({"tpc_codes": ["2", "1"], "key": "1"}) == "1"
 
 
-async def test_editing_the_codes_keeps_the_device(hass, aioclient_mock):
+async def test_editing_keeps_the_codes_and_the_device(hass, aioclient_mock):
     aioclient_mock.get(URL.format("99900421"), json=passes("99900421"))
     aioclient_mock.get(URL.format("99900422"), json=passes("99900422"))
-    e = entry([{"tpc_codes": ["99900421"], "name": "K"}])
+    e = entry([{"tpc_codes": ["99900422", "99900421"], "name": "K", "key": "99900421"}])
     await setup(hass, e)
     r = await hass.config_entries.options.async_init(e.entry_id)
     r = await hass.config_entries.options.async_configure(r["flow_id"], {"next_step_id": "edit_stop"})
-    r = await hass.config_entries.options.async_configure(r["flow_id"], {"stop": "99900421"})
     r = await hass.config_entries.options.async_configure(
-        r["flow_id"], {"name": "K", "tpc_codes": "99900422, 99900421", "lines": [], "extra_lines": ""})
+        r["flow_id"], {"name": "K", "lines": [], "use": "routine", "more": {}})
+    assert r["reason"] == "stop_saved"
     await hass.async_block_till_done()
     assert e.options["stops"][0]["tpc_codes"] == ["99900422", "99900421"] and e.options["stops"][0]["key"] == "99900421"
-    reg = er.async_get(hass)
-    assert reg.async_get_entity_id("sensor", DOMAIN, "99900421_departures") is not None  # same entity, same history
+    assert er.async_get(hass).async_get_entity_id("sensor", DOMAIN, "99900421_departures") is not None
     assert find_device(hass, "99900421") is not None
     assert find_device(hass, "99900422") is None
 
 
 # ---------------------------------------------------------------- live binary sensor
+async def test_driving_vehicle_is_about_the_next_departure(hass, aioclient_mock, freezer):
+    freezer.move_to("2026-10-21 14:00:00+02:00")
+    first = {"j9": {"LinePublicNumber": "34", "DestinationName50": "Z", "TargetDepartureTime": "2026-10-21T14:03:00",
+                    "ExpectedDepartureTime": "2026-10-21T14:03:00", "TripStopStatus": "PLANNED"}}
+    aioclient_mock.get(URL.format("99900421"), json=passes("99900421", first))
+    e = entry([{"tpc_codes": ["99900421"], "name": "K"}])
+    await setup(hass, e)
+    state = hass.states.get("binary_sensor.ovapi_k_live_departure")
+    assert state.state == "off" and state.attributes["live_count"] == 1  # the bus after it drives
+    freezer.move_to("2026-10-21 14:05:00+02:00")
+    next(iter(e.runtime_data.coordinators.values())).async_update_listeners()
+    await hass.async_block_till_done()
+    assert hass.states.get("binary_sensor.ovapi_k_live_departure").state == "on"
+
+
 async def test_live_departure_binary_sensor(hass, aioclient_mock, freezer):
     aioclient_mock.get(URL.format("99900421"), json=passes("99900421"))
     await setup(hass, entry([{"tpc_codes": ["99900421"], "name": "K"}]))
