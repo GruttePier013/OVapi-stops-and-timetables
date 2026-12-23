@@ -235,6 +235,7 @@ def test_readme_works_in_the_marketplace():
     base = "https://github.com/GruttePier013/OVapi-stops-and-timetables/blob/main/"
     raw = "https://raw.githubusercontent.com/GruttePier013/OVapi-stops-and-timetables/main/"
     text = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "/prepare-1.3.0/" not in text, "drop the preview commit first: the pictures must come from main"
     links = re.findall(r"\]\(([^)\s]+)\)", text) + re.findall(r'(?:href|src|srcset)="([^"]+)"', text)
     assert links and all(link.startswith("https://") for link in links)
     for link in links:

@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/GruttePier013/OVapi-stops-and-timetables/main/custom_components/ovapi_bus_departures/brand/dark_logo@2x.png">
-    <img src="https://raw.githubusercontent.com/GruttePier013/OVapi-stops-and-timetables/main/custom_components/ovapi_bus_departures/brand/logo@2x.png" width="280" alt="OV Timetables">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/GruttePier013/OVapi-stops-and-timetables/prepare-1.3.0/custom_components/ovapi_bus_departures/brand/dark_logo@2x.png">
+    <img src="https://raw.githubusercontent.com/GruttePier013/OVapi-stops-and-timetables/prepare-1.3.0/custom_components/ovapi_bus_departures/brand/logo@2x.png" width="280" alt="OV Timetables">
   </picture>
 </p>
 
@@ -54,12 +54,12 @@ The marker of a stop shows how it is doing:
 
 <table>
   <tr>
-    <td width="50%" valign="top"><img src="https://raw.githubusercontent.com/GruttePier013/OVapi-stops-and-timetables/main/docs/images/map_live.png" alt="Green marker"><br>🟢 <b>Live</b> · <code>Line 10 at 14:07 (+2 min)</code><br>We have the GPS location and updates of the driving vehicle. The departure times are up to date.</td>
-    <td width="50%" valign="top"><img src="https://raw.githubusercontent.com/GruttePier013/OVapi-stops-and-timetables/main/docs/images/map_timetable.png" alt="Blue marker"><br>🔵 <b>Timetable</b> · <code>05:53 (Line 10, timetable)</code><br>Classic mode. You only know the schedule.</td>
+    <td width="50%" valign="top"><img src="https://raw.githubusercontent.com/GruttePier013/OVapi-stops-and-timetables/prepare-1.3.0/docs/images/map_live.png" alt="Green marker"><br>🟢 <b>Live</b> · <code>Line 10 at 14:07 (+2 min)</code><br>We have the GPS location and updates of the driving vehicle. The departure times are up to date.</td>
+    <td width="50%" valign="top"><img src="https://raw.githubusercontent.com/GruttePier013/OVapi-stops-and-timetables/prepare-1.3.0/docs/images/map_timetable.png" alt="Blue marker"><br>🔵 <b>Timetable</b> · <code>05:53 (Line 10, timetable)</code><br>Classic mode. You only know the schedule.</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><img src="https://raw.githubusercontent.com/GruttePier013/OVapi-stops-and-timetables/main/docs/images/map_no_info.png" alt="Orange marker"><br>🟠 <b>No information</b> · <code>Unknown</code><br>Unclear issue: an API failure for this stop, or something else.</td>
-    <td width="50%" valign="top"><img src="https://raw.githubusercontent.com/GruttePier013/OVapi-stops-and-timetables/main/docs/images/map_closed.png" alt="Red marker"><br>🔴 <b>Closed</b> · <code>Closed until 1 Apr</code><br>The operator has closed this stop for a period.</td>
+    <td width="50%" valign="top"><img src="https://raw.githubusercontent.com/GruttePier013/OVapi-stops-and-timetables/prepare-1.3.0/docs/images/map_no_info.png" alt="Orange marker"><br>🟠 <b>No information</b> · <code>Unknown</code><br>Unclear issue: an API failure for this stop, or something else.</td>
+    <td width="50%" valign="top"><img src="https://raw.githubusercontent.com/GruttePier013/OVapi-stops-and-timetables/prepare-1.3.0/docs/images/map_closed.png" alt="Red marker"><br>🔴 <b>Closed</b> · <code>Closed until 1 Apr</code><br>The operator has closed this stop for a period.</td>
   </tr>
 </table>
 
@@ -73,12 +73,12 @@ You select and can filter on destinations relevant to you. Stops are split by di
 
 <table>
   <tr>
-    <td width="50%" valign="top"><img src="https://raw.githubusercontent.com/GruttePier013/OVapi-stops-and-timetables/main/docs/images/choose_metro.png" alt="Metro stop with lines 51, 53 and 54"><br>🚇 <b>Metro</b> · <code>51</code> <code>53</code> <code>54</code><br>Line 51 has live data. Lines 53 and 54 only have a frame: fixed timetable.</td>
-    <td width="50%" valign="top"><img src="https://raw.githubusercontent.com/GruttePier013/OVapi-stops-and-timetables/main/docs/images/choose_tram.png" alt="Tram stop with lines 4 and 14"><br>🚋 <b>Tram</b> · <code>4</code> <code>14</code><br>Filled lines: live data, vehicles with GPS.</td>
+    <td width="50%" valign="top"><img src="https://raw.githubusercontent.com/GruttePier013/OVapi-stops-and-timetables/prepare-1.3.0/docs/images/choose_metro.png" alt="Metro stop with lines 51, 53 and 54"><br>🚇 <b>Metro</b> · <code>51</code> <code>53</code> <code>54</code><br>Line 51 has live data. Lines 53 and 54 only have a frame: fixed timetable.</td>
+    <td width="50%" valign="top"><img src="https://raw.githubusercontent.com/GruttePier013/OVapi-stops-and-timetables/prepare-1.3.0/docs/images/choose_tram.png" alt="Tram stop with lines 4 and 14"><br>🚋 <b>Tram</b> · <code>4</code> <code>14</code><br>Filled lines: live data, vehicles with GPS.</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><img src="https://raw.githubusercontent.com/GruttePier013/OVapi-stops-and-timetables/main/docs/images/choose_ferry.png" alt="Ferry landing with line F3"><br>⛴️ <b>Ferry</b> · <code>F3</code><br>Every type of transport has its own colour.</td>
-    <td width="50%" valign="top"><img src="https://raw.githubusercontent.com/GruttePier013/OVapi-stops-and-timetables/main/docs/images/choose_bus.png" alt="Bus stop with lines 22, 305 and 314"><br>🚌 <b>Bus</b> · <code>22</code> <code>305</code> <code>314</code><br>Line 22 has live data. Lines 305 and 314 only have a frame: fixed timetable.</td>
+    <td width="50%" valign="top"><img src="https://raw.githubusercontent.com/GruttePier013/OVapi-stops-and-timetables/prepare-1.3.0/docs/images/choose_ferry.png" alt="Ferry landing with line F3"><br>⛴️ <b>Ferry</b> · <code>F3</code><br>Every type of transport has its own colour.</td>
+    <td width="50%" valign="top"><img src="https://raw.githubusercontent.com/GruttePier013/OVapi-stops-and-timetables/prepare-1.3.0/docs/images/choose_bus.png" alt="Bus stop with lines 22, 305 and 314"><br>🚌 <b>Bus</b> · <code>22</code> <code>305</code> <code>314</code><br>Line 22 has live data. Lines 305 and 314 only have a frame: fixed timetable.</td>
   </tr>
 </table>
 
