@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Small fixes to the device creation flow in Home Assistant.
+
 ## [2.0.1]
 
 - Small enhancements to the first launch of the config flow after installation.

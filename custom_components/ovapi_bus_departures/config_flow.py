@@ -227,7 +227,7 @@ else:
 
 
 # The screens for adding a stop (*custom* belongs to both adding and changing one)
-ADDING = frozenset({"general", "search", "which_stop", "select_stop", "not_in_use", "refresh"})
+ADDING = frozenset({"general", "search", "which_stop", "select_stop", "not_in_use", "refresh", "summary"})
 
 
 class StopFlowMixin(_FlowBase):
@@ -1033,14 +1033,15 @@ class StopFlowMixin(_FlowBase):
     def _count(self, stops: int) -> str:
         return self._t("flow_one_stop") if stops == 1 else self._t("flow_stops", count=stops)
 
-    def _shown_lines(self, stop: dict[str, Any]) -> dict[str, str]:
-        known = (stop.get(CONF_ORIGIN) or {}).get("lines") or {}
-        if not known:  # added while nothing departed
-            usual = get_api(self.hass).usual.known([stop.get("stop_code") or "", *stop["tpc_codes"]])
-            known = dict.fromkeys(sorted_lines(x["line"] for x in usual))
-            known.update({x["line"]: x["mode"] for x in usual})
-        mode = next(iter(known.values()), "bus")
-        return {line: known.get(line, mode) for line in stop["lines"]} or known
+    def _shown_lines(self, stop: dict[str, Any]) -> dict[str, tuple[str, bool]]:
+        """``{line: (mode, only in the timetable)}``: the chosen lines, or all lines of the stop."""
+        live = (stop.get(CONF_ORIGIN) or {}).get("lines") or {}
+        found = get_api(self.hass).usual.known([stop.get("stop_code") or "", *stop["tpc_codes"]])
+        usual = {x["line"]: x["mode"] for x in found}
+        lines = {line: (mode, False) for line, mode in live.items()}
+        lines |= {line: (usual[line], True) for line in sorted_lines(usual) if line not in live}
+        mode = next(iter(lines.values()), ("bus", False))[0]
+        return {line: lines.get(line, (mode, False)) for line in stop["lines"]} or lines
 
     async def _async_added(self, stops: list[dict[str, Any]]) -> str:
         """The green notice after adding: how many stops are followed now, in the province of the new one."""
@@ -1065,29 +1066,29 @@ class StopFlowMixin(_FlowBase):
             text = self._t("flow_follow_in", stops=self._count(found.count(province)), province=province)
         else:
             text = self._t("flow_follow_now", stops=self._count(len(everything)))
-        return view.success(self._t("flow_added"), text)
+        added = "flow_added_one" if len(stops) == 1 else "flow_added"
+        return view.success(self._t(added, stops=self._count(len(stops))), text)
 
     def _heading(self, stops: list[dict[str, Any]], adding: bool = False) -> str:
-        """The marker with the name of the stop, and which stop that is."""
-        if len(stops) > 1:
-            return view.stop_heading(self._count(len(stops)), *(s["name"] for s in stops), below_line=adding)
+        """The marker with the name of the stop; after changing a stop also which stop that is."""
+        if adding:
+            return view.stop_heading([s["name"] for s in stops], below_line=True)
         origin = stops[0].get(CONF_ORIGIN) or {}
         if not (name := origin.get("name")):
-            return view.stop_heading(stops[0]["name"], f"TPC {', '.join(stops[0]['tpc_codes'])}", below_line=adding)
+            return view.stop_heading([stops[0]["name"]], f"TPC {', '.join(stops[0]['tpc_codes'])}")
         town = clean_town(origin.get("town"))
         if town:
             name = re.sub(rf"^{re.escape(town)},\s*", "", name, flags=re.IGNORECASE)
         details = self._t("flow_stop_at", stop=f"{name}, {town}" if town else name)
         if destination := origin.get("destination"):
             details += f" · {self._t('flow_towards', destination=destination)}"
-        return view.stop_heading(stops[0]["name"], details, below_line=adding)
+        return view.stop_heading([stops[0]["name"]], details)
 
     def _summary(self, stops: list[dict[str, Any]], radius: int | None = None) -> str:
         """The stop(s) just saved: lines, refreshing and persons."""
         rows: list[tuple[str, str]] = []
         first = stops[0]
-        if len(stops) == 1:
-            rows.append((self._t("flow_lines"), view.lines_text(self._t, self._shown_lines(first))))
+        rows.append((self._t("flow_lines"), view.lines_text(self._t, [self._shown_lines(s) for s in stops])))
         settings = first.get(CONF_SETTINGS) or {}
         schedule = settings.get(CONF_DEFAULT_SCHEDULE)
         rows.append((self._t("flow_use_label"), view.escape(self._t(f"flow_use_{self._use}"))))
@@ -1477,7 +1478,10 @@ class DutchBusConfigFlow(EditStopsMixin, config_entries.ConfigFlow, domain=DOMAI
     async def async_step_refresh_page(self, user_input: dict[str, Any] | None = None):
         """The button opens the page again, now with our script, and starts this flow."""
         await self._async_load_texts()
-        texts = self._t("flow_installed"), self._t("flow_installed_refresh"), self._t("flow_refresh_after")
+        text = self._t("flow_installed_refresh")
+        if await get_api(self.hass).async_chb_state() != "missing":  # not when the download failed
+            text += f" {self._t('flow_installed_file')}"
+        texts = self._t("flow_installed"), text, self._t("flow_refresh_after")
         return self.async_abort(
             reason="refresh_page",
             description_placeholders={"message": view.refresh_page(self._language or "en", *texts)},
@@ -1506,16 +1510,25 @@ class DutchBusConfigFlow(EditStopsMixin, config_entries.ConfigFlow, domain=DOMAI
         return await self._async_form("general", view.SETUP, fields, last_step=False)
 
     async def _async_finish_stops(self, stops: list[dict[str, Any]]):
+        """First the summary: Home Assistant puts the names and areas of the devices on the last screen itself."""
         await self.async_set_unique_id(DOMAIN)
         self._abort_if_unique_id_configured()
+        return await self.async_step_summary()
+
+    async def async_step_summary(self, user_input: dict[str, Any] | None = None):
+        await self._async_load_texts()
+        stops = self._new
+        if user_input is None:
+            return await self._async_form(
+                "summary", view.FINISH, {}, heading=self._heading(stops, adding=True) + view.SPACE, summary=self._summary(stops)
+            )
+        self._abort_if_unique_id_configured()  # added in another window in the meantime
         return self.async_create_entry(
             title=self._title(),
             data={CONF_STOPS: stops},
             # not every minute: that is most of what ends up in the history (entries without the option keep doing it)
             options={**self._general, CONF_STALE_HOURS: DEFAULT_STALE_HOURS, CONF_MINUTE_UPDATES: False},
-            description_placeholders=self._done(
-                adding=True, heading=self._heading(stops, adding=True), success=await self._async_added(stops), summary=self._summary(stops)
-            ),
+            description_placeholders=self._done(adding=True, success=await self._async_added(stops)),
         )
 
     # ------------------------------------------------------------ reconfigure

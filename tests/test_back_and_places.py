@@ -8,7 +8,7 @@ from custom_components.ovapi_bus_departures.const import DOMAIN
 
 from .test_flow import HOME, MAIN, OTHER, _tz, configure, entry, install, more, ready, setup, zone  # noqa: F401
 
-SETUP, SEARCH, _WHICH, STOP, SETTINGS, _DONE = range(6)
+SETUP, SEARCH, _WHICH, STOP, SETTINGS, _FINISH, _DONE = range(7)
 
 
 async def back(f, position):

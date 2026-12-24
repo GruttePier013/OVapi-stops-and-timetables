@@ -26,7 +26,7 @@ from .test_flow import (  # noqa: F401
 
 NL, EN = (json.loads((INTEGRATION / "translations" / f"{x}.json").read_text(encoding="utf-8")) for x in ("nl", "en"))
 # Dutch texts that are the same in English
-SAME = {"📏 Zone", "GPS", "10 min", "30 min", "60 min", "120 min", "Live", "Zone", "Maximum", "🚌 Bus", "🚋 Tram", "🚇 Metro", "N", "W", "NW", "m", "min"}
+SAME = {"📏 Zone", "Interval", "GPS", "10 min", "30 min", "60 min", "120 min", "Live", "Zone", "Maximum", "🚌 Bus", "🚋 Tram", "🚇 Metro", "N", "W", "NW", "m", "min"}
 
 
 def flat(tree, path=""):

@@ -436,7 +436,10 @@ const OVAPI_TEXT_STYLE = `
     font-family: inherit; font-size: 13px; line-height: 20px; color: var(--primary-text-color);
     background: color-mix(in srgb, var(--primary-text-color) 16%, transparent);
   }
-  ha-markdown-element code ha-icon { --mdc-icon-size: 18px; margin-left: -4px; color: var(--secondary-text-color); }`;
+  ha-markdown-element code ha-icon { --mdc-icon-size: 18px; margin-left: -4px; color: var(--secondary-text-color); }
+  ha-markdown-element code.ovapi-done { display: none; }
+  ha-markdown-element td em { font-style: normal; }
+  ha-markdown-element td .ovapi-line { margin: 2px 2px 4px 0; vertical-align: middle; }`;
 
 /* The menu has no text of its own above the choices, so it needs no room for that. */
 const OVAPI_MENU_STYLE = ".content { padding: 0 !important; } .content + .options { margin-top: var(--ha-space-3, 12px) !important; }";
@@ -450,6 +453,12 @@ function ovapiStyleText(shown) {
   const menu = root.host.getRootNode().host;
   if (menu?.localName === "step-flow-menu") ovapiAddStyle(menu, OVAPI_MENU_STYLE);
   for (const alert of root.querySelectorAll("ha-alert")) ovapiAddStyle(alert, OVAPI_ALERT_STYLE);
+  for (const code of root.querySelectorAll("code:not(.ovapi-done)")) {
+    const [found] = code.textContent.matchAll(OVAPI_LINE);
+    if (found?.[0] !== code.textContent) continue; // a person or an activity
+    code.classList.add("ovapi-done");
+    code.before(ovapiLine(OVAPI_MODES[found[1]], found[2], code.parentElement.localName === "em"));
+  }
 }
 
 /*

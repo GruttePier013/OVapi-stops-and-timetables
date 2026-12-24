@@ -14,15 +14,15 @@ from .parser import sorted_lines
 # Positions on the progress line (static/flow/<language>_<position>.svg, made by scripts/flow_images.py).
 # Always the same four stations; the dots between the first two only show while the first one is active.
 # The questions before the very first stop are the first station itself, so looking for a stop is always the first dot.
-SETUP, SEARCH, WHICH, STOP, SETTINGS, DONE = range(6)
+# The last station has two pictures: while the summary is shown, and once the stop is added.
+SETUP, SEARCH, WHICH, STOP, SETTINGS, FINISH, DONE = range(7)
 MODE_ICONS = {"bus": "🚌", "tram": "🚋", "metro": "🚇", "boat": "⛴️"}
 MUTED, RED, GREEN = "#8c8c8c", "#db4437", "#43a047"
 SPACE = '<font size="1"><br></font>'  # a little air: margins cannot be set
-LINES_BELOW_EACH_OTHER = 4
 EMPTY_ROW = '<tr><td colspan="2"><font size="1">&nbsp;</font></td></tr>'  # the same between the rows of a table
 LINE_ROW = '<tr><td colspan="2"><hr></td></tr>'
 
-PICTURES = "861ee381"  # changes with the pictures, so a browser never keeps old ones (checked by the tests)
+PICTURES = "1205ad9e"  # changes with the pictures, so a browser never keeps old ones (checked by the tests)
 
 Translate = Callable[..., str]
 
@@ -135,21 +135,28 @@ def joined(items: list[str], word: str) -> str:
     return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} {word} {items[-1]}" if items else ""
 
 
-def stop_heading(name: str, *details: str, below_line: bool = False) -> str:
-    """The marker of the Home Assistant map next to the name of the stop; some room above it below the progress line."""
+def stop_heading(names: Iterable[str], *details: str, below_line: bool = False) -> str:
+    """The marker of the Home Assistant map next to the name(s); some room above it below the progress line."""
+    title = "<br>".join(f'<font size="4"><b>{escape(name)}</b></font>' for name in names)
     more = "".join(f"<br>{muted(escape(d))}" for d in details)
     return (
         f'<table role="presentation" border="0">{EMPTY_ROW if below_line else ''}<tr><td width="84">{_image("marker")}</td>'
-        f'<td><font size="4"><b>{escape(name)}</b></font>{more}</td></tr></table>'
+        f"<td>{title}{more}</td></tr></table>"
     )
 
 
-def lines_text(t: Translate, lines: Mapping[str, str]) -> str:
-    """``{line: mode}`` -> '🚌 2' and '🚌 350' below each other; many lines next to each other."""
-    if not lines:
-        return escape(t("flow_all_lines"))
-    between = "<br>" if len(lines) <= LINES_BELOW_EACH_OTHER else "&ensp; "
-    return between.join(escape(line_label(line, mode)) for line, mode in lines.items())
+def lines_text(t: Translate, stops: Iterable[Mapping[str, tuple[str, bool]]]) -> str:
+    """The lines per stop, with '|' between the stops: '[🚌 65] [🚌 63] | [🚇 54]'.
+
+    Our script gives them the colours of the found stops; in italics is for a line that is only in the timetable.
+    """
+    def label(line: str, mode: str, planned: bool) -> str:
+        text = f"<code>{escape(line_label(line, mode))}</code>"
+        return f"<em>{text}</em>" if planned else text
+
+    return f" {muted('|')} ".join(
+        " ".join(label(line, *kind) for line, kind in lines.items()) or escape(t("flow_all_lines")) for lines in stops
+    )
 
 
 def refresh_text(t: Translate, zone: bool, schedule: str = "", empty: bool = False) -> str:

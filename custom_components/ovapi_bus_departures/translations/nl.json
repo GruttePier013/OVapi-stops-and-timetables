@@ -232,6 +232,11 @@
           "next": "Wat wil je doen?"
         },
         "submit": "Volgende"
+      },
+      "summary": {
+        "title": "Controleren en toevoegen",
+        "description": "{stepper}\n\n{heading}\n\n{summary}",
+        "submit": "Toevoegen"
       }
     },
     "error": {
@@ -260,7 +265,7 @@
       "refresh_page": "{message}"
     },
     "create_entry": {
-      "default": "{stepper}\n\n{heading}\n\n{success}\n\n{summary}\n\nKies de entiteitsnaam. Daarmee wordt de halte vastgelegd."
+      "default": "{stepper}\n\n{success}\n\nKies de entiteitsnaam. Daarmee wordt de halte vastgelegd."
     }
   },
   "options": {
@@ -1034,7 +1039,7 @@
       "message": "Lijnen"
     },
     "flow_refreshing": {
-      "message": "Vernieuwen"
+      "message": "Interval"
     },
     "flow_persons": {
       "message": "Personen"
@@ -1046,7 +1051,7 @@
       "message": "Zone-nadering"
     },
     "flow_manual_only": {
-      "message": "Alleen handmatig"
+      "message": "Handmatig"
     },
     "flow_stop_at": {
       "message": "Halte {stop}"
@@ -1166,22 +1171,28 @@
       "message": "Deze halte volgt niemand"
     },
     "flow_added": {
-      "message": "Toegevoegd."
+      "message": "{stops} zijn toegevoegd"
+    },
+    "flow_added_one": {
+      "message": "{stops} is toegevoegd"
     },
     "flow_installed": {
       "message": "Vernieuw de browserpagina nu"
     },
     "flow_installed_refresh": {
-      "message": "De configuratie van haltes werkt het beste als de pagina is ververst. NDOV-bestanden gedownload, geïndexeerd en klaar voor gebruik."
+      "message": "De configuratie van haltes werkt het beste als de pagina is ververst."
+    },
+    "flow_installed_file": {
+      "message": "NDOV-bestanden gedownload, geïndexeerd en klaar voor gebruik."
     },
     "flow_refresh_after": {
       "message": "Klik daarna op OK om verder te gaan."
     },
     "flow_follow_in": {
-      "message": "Je volgt nu {stops} in de provincie {province}."
+      "message": "Je hebt de vertrektijden van {stops} in de provincie {province}."
     },
     "flow_follow_now": {
-      "message": "Je volgt nu {stops}."
+      "message": "Je hebt de vertrektijden van {stops}."
     },
     "flow_use": {
       "message": "Je keuze bepaalt wanneer de vertrektijden worden vernieuwd. Aanpassen kan later altijd."

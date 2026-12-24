@@ -12,7 +12,6 @@ from pathlib import Path
 
 STATIC = Path(__file__).resolve().parent.parent / "custom_components" / "ovapi_bus_departures" / "static"
 STATIONS = {"nl": ("Setup", "Halte", "Instellingen", "Voltooien"), "en": ("Setup", "Stop", "Settings", "Finish")}
-FINISHED = {"nl": "Voltooid", "en": "Finished"}  # the last station once everything is done
 KINDS = "SddSSS"  # S = station, d = dot between the first two stations; the index is the position in flow_view.py
 WIDTH, LEFT, RIGHT, Y = 532, 13, 519, 14
 BLUE, BRIGHT, GREY, LINE = "#009ac7", "#18a9d6", "#7f7f7f", "#8c8c8c"
@@ -30,12 +29,14 @@ def _positions() -> list[float]:
     return [x[i] for i in range(len(KINDS))]
 
 
-def progress_line(labels: tuple[str, ...], current: int) -> str:
+def progress_line(labels: tuple[str, ...], position: int) -> str:
+    """One position more than there are circles: the last one shows everything as done."""
+    current = min(position, len(KINDS) - 1)
     x = _positions()
     stations = [i for i, kind in enumerate(KINDS) if kind == "S"]
     section = max(i for i in stations if i <= current)
     following = next((i for i in stations if i > section), None)
-    last = current == len(KINDS) - 1
+    last = position == len(KINDS)
     shown = [
         i for i, kind in enumerate(KINDS) if kind == "S" or (following is not None and section < i < following)
     ]
@@ -111,9 +112,8 @@ def main() -> None:
     folder = STATIC / "flow"
     folder.mkdir(exist_ok=True)
     for language, labels in STATIONS.items():
-        for position in range(len(KINDS)):
-            names = (*labels[:-1], FINISHED[language]) if position == len(KINDS) - 1 else labels
-            (folder / f"{language}_{position}.svg").write_text(progress_line(names, position), encoding="utf-8")
+        for position in range(len(KINDS) + 1):
+            (folder / f"{language}_{position}.svg").write_text(progress_line(labels, position), encoding="utf-8")
     # the screens that change something have no progress line; the script still has to know them (see flow_view.stepper)
     (folder / "blank.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>\n', encoding="utf-8")
     for language, (label, width) in REFRESH.items():

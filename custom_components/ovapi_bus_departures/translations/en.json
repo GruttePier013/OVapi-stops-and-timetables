@@ -232,6 +232,11 @@
           "next": "What do you want to do?"
         },
         "submit": "Next"
+      },
+      "summary": {
+        "title": "Check and add",
+        "description": "{stepper}\n\n{heading}\n\n{summary}",
+        "submit": "Add"
       }
     },
     "error": {
@@ -260,7 +265,7 @@
       "refresh_page": "{message}"
     },
     "create_entry": {
-      "default": "{stepper}\n\n{heading}\n\n{success}\n\n{summary}\n\nChoose the entity name, that is how the stop is saved."
+      "default": "{stepper}\n\n{success}\n\nChoose the entity name, that is how the stop is saved."
     }
   },
   "options": {
@@ -1034,7 +1039,7 @@
       "message": "Lines"
     },
     "flow_refreshing": {
-      "message": "Refreshing"
+      "message": "Interval"
     },
     "flow_persons": {
       "message": "Persons"
@@ -1046,7 +1051,7 @@
       "message": "Zone approach"
     },
     "flow_manual_only": {
-      "message": "Only by hand"
+      "message": "Manual"
     },
     "flow_stop_at": {
       "message": "Stop {stop}"
@@ -1166,22 +1171,28 @@
       "message": "This stop follows nobody"
     },
     "flow_added": {
-      "message": "Added."
+      "message": "{stops} have been added"
+    },
+    "flow_added_one": {
+      "message": "{stops} has been added"
     },
     "flow_installed": {
       "message": "Refresh the browser page now"
     },
     "flow_installed_refresh": {
-      "message": "Setting up stops works best once the page is refreshed. NDOV files downloaded, indexed and ready to use."
+      "message": "Setting up stops works best once the page is refreshed."
+    },
+    "flow_installed_file": {
+      "message": "NDOV files downloaded, indexed and ready to use."
     },
     "flow_refresh_after": {
       "message": "Then click OK to continue."
     },
     "flow_follow_in": {
-      "message": "You now follow {stops} in the province of {province}."
+      "message": "You have timetables of {stops} in the province of {province}."
     },
     "flow_follow_now": {
-      "message": "You now follow {stops}."
+      "message": "You have timetables of {stops}."
     },
     "flow_use": {
       "message": "Your choice sets when the departures are refreshed. You can always change it later."
@@ -1193,7 +1204,7 @@
       "message": "Your choice sets when the departures are refreshed.\n🏠 For stops in your home zone it does not matter who is near."
     },
     "flow_use_label": {
-      "message": "Use"
+      "message": "Usage"
     },
     "flow_when_empty": {
       "message": "When there are no departures left"

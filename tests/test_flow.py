@@ -5,6 +5,7 @@ import os
 import re
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from homeassistant.data_entry_flow import FlowResultType
@@ -55,6 +56,8 @@ async def ready(hass, aioclient_mock, tmp_path, monkeypatch):
 class Flow:
     """Drives a flow and waits for the progress screens."""
 
+    stop_at_summary = False
+
     def __init__(self, hass, manager):
         self.hass, self.manager, self.phases, self.r = hass, manager, [], None
 
@@ -79,7 +82,12 @@ class Flow:
             if radius and not user_input["map"]:  # another distance: the circle on the map was dragged
                 user_input["map"] = {"location": {**self.default("location", "map"), "radius": radius}}
         self.r = await self.manager.async_configure(self.r["flow_id"], user_input)
-        return await self._settle()
+        await self._settle()
+        if self.r.get("step_id") == "summary" and not self.stop_at_summary:  # press 'Add' and keep what it showed
+            shown = self.r["description_placeholders"]
+            self.r = await self.manager.async_configure(self.r["flow_id"], {})
+            self.r = {**self.r, "description_placeholders": {**shown, **self.r["description_placeholders"]}}
+        return self.r
 
     def fields(self, part=None):
         schema = self.r["data_schema"].schema
@@ -163,8 +171,8 @@ async def test_first_installation_from_start_to_summary(hass, ready):
     r = await f.send(use="routine", more={"follow": True})
     assert r["type"] is FlowResultType.CREATE_ENTRY
     summary, heading = (r["description_placeholders"][k] for k in ("summary", "heading"))
-    assert "flow/marker.svg" in heading and "Halte Voorbeeldlaan, Voorbeeldstad · richting Noordstad" in heading
-    assert "Toegevoegd." in r["description_placeholders"]["success"] and "1 halte in de provincie Zuid-Holland." in r["description_placeholders"]["success"]
+    assert "flow/marker.svg" in heading and "richting" not in heading
+    assert "1 halte is toegevoegd" in r["description_placeholders"]["success"] and "1 halte in de provincie Zuid-Holland." in r["description_placeholders"]["success"]
     assert "🚌\u00a074" in summary and "✅ Zone-nadering" in summary and "✅ Elke 30 min (06–09 en 16–19 uur)" in summary and "Dagelijkse routine" in summary
     assert "Anna</code>" in summary and "Zoneradius</font></td><td>400 meter<" in summary and "Activiteit</font></td><td><code>🚶 Lopen</code>" in summary and "voertuig" not in summary and "\n" not in summary
     stop = r["data"]["stops"][0]
@@ -188,9 +196,9 @@ async def test_progress_line_moves_with_the_screens(hass, ready):
     seen.append(await f.send(stops=[MAIN]))
     seen.append(await f.send(use="routine", more={}))
     steps = [re.search(r"flow/nl_(\d)\.svg", r["description_placeholders"]["stepper"])[1] for r in seen]
-    assert steps == ["0", "1", "3", "4", "5"]
+    assert steps == ["0", "1", "3", "4", "6"]
     for lang in ("nl", "en"):
-        for i in range(6):
+        for i in range(7):
             assert (INTEGRATION / "static" / "flow" / f"{lang}_{i}.svg").is_file()
     assert "en_2.svg" in flow_view.stepper("en", 2)
 
@@ -511,7 +519,7 @@ async def test_a_stop_that_follows_nobody(hass, ready):
     for stop in r["data"]["stops"]:
         assert stop["follow"] is False and stop["settings"]["default_refresh_on_approach"] is False  # nobody to come near
     summary = r["description_placeholders"]["summary"]
-    assert "2 haltes" in r["description_placeholders"]["heading"] and "Deze halte volgt niemand" in summary and "Zone-nadering" not in summary
+    assert r["description_placeholders"]["heading"].count("<b>") == 2 and "Deze halte volgt niemand" in summary and "Zone-nadering" not in summary
     assert "✅ Elke 30 min (06–09 en 16–19 uur)" in summary
     await hass.async_block_till_done()
     assert state(hass, "switch", "refresh_on_approach") == "off"
@@ -531,7 +539,7 @@ async def test_by_hand_only(hass, ready):
     await f.send(query="", more=more())
     await f.send(stops=[MAIN])
     r = await f.send(use="occasional", more={})
-    assert "Only by hand" in r["description_placeholders"]["summary"]
+    assert "Manual" in r["description_placeholders"]["summary"]
     assert "Persons" not in r["description_placeholders"]["summary"]
     await hass.async_block_till_done()
     assert state(hass, "select", "refresh_schedule") == "never"
@@ -593,9 +601,9 @@ async def test_add_a_second_stop(hass, ready):
     r = await f.send(use="routine", more={})
     assert r["type"] is FlowResultType.ABORT and r["reason"] == "stops_added"
     success, summary = (r["description_placeholders"][k] for k in ("success", "summary"))
-    assert 'title="Added."' in success and "follow 2 stops in the province of Zuid-Holland." in success
+    assert 'title="1 stop has been added"' in success and "timetables of 2 stops in the province of Zuid-Holland." in success
     heading = r["description_placeholders"]["heading"]
-    assert "Voorbeeldstad, Voorbeeldlaan to Noordstad</b>" in heading and "Stop Voorbeeldlaan, Voorbeeldstad · towards" in heading
+    assert "Voorbeeldstad, Voorbeeldlaan to Noordstad</b>" in heading
     assert "Zone approach" in summary
     await hass.async_block_till_done()
     assert [s["tpc_codes"] for s in e.options["stops"]] == [[MAIN], [OTHER]] and find_device(hass, OTHER)
@@ -959,14 +967,20 @@ async def test_the_notice_and_heading_of_added_stops(hass, ready):
 
     metro, bus = stop("Dorp", "Markt", "Centrum", "metro"), stop("Dorp", "Plein", "Station", "bus", "Mijn halte")
     utrecht, zeeland = {"lat": 52.09, "lon": 5.12}, {"lat": 51.5, "lon": 3.6}
-    assert "Je volgt nu 1 halte." in await flow._async_added([metro])  # no position known
+    assert "Je hebt de vertrektijden van 1 halte." in await flow._async_added([metro])  # no position known
     assert "2 haltes in de provincie Utrecht." in await flow._async_added([{**metro, **utrecht}, {**bus, **utrecht}])
-    assert "Je volgt nu 2 haltes." in await flow._async_added([{**metro, **utrecht}, {**bus, **zeeland}])
+    assert "Je hebt de vertrektijden van 2 haltes." in await flow._async_added([{**metro, **utrecht}, {**bus, **zeeland}])
     assert "Dorp, Markt naar Centrum" in flow._heading([metro]) and "Halte Markt, Dorp · richting Centrum" in flow._heading([metro])
     assert "Mijn halte" in flow._heading([bus]) and "Halte Plein, Dorp · richting Station" in flow._heading([bus])
-    assert "2 haltes" in flow._heading([metro, bus])
+    shown = flow._heading([metro, bus], adding=True)
+    assert "<b>Dorp, Markt naar Centrum</b>" in shown and "<b>Mijn halte</b>" in shown and "richting" not in shown
+    assert "2 haltes zijn toegevoegd" in await flow._async_added([metro, bus])
     many = {**bus, "origin": {**bus["origin"], "lines": dict.fromkeys(map(str, range(1, 8)), "bus")}}
-    assert "🚇\u00a054" in flow._summary([metro]) and "🚌\u00a01&ensp; 🚌\u00a02" in flow._summary([many])
+    assert "🚇\u00a054" in flow._summary([metro]) and "<code>🚌\u00a01</code> <code>🚌\u00a02</code>" in flow._summary([many])
+    both = flow._summary([metro, bus])  # the lines per stop, above how they are used
+    assert re.search("<code>🚇\u00a054</code> <font[^>]*>[|]</font> <code>🚌\u00a054</code>", both) and both.index("Lijnen") < both.index("Gebruik")
+    get_api(hass).usual = SimpleNamespace(known=lambda codes: [{"line": "54", "mode": "metro"}, {"line": "9", "mode": "tram"}])
+    assert "<code>🚇\u00a054</code> <em><code>🚋\u00a09</code></em>" in flow._summary([metro])  # only in the timetable
 
 
 async def test_the_first_setup_asks_to_refresh_the_page_once(hass, ready):
@@ -985,4 +999,31 @@ async def test_the_first_setup_asks_to_refresh_the_page_once(hass, ready):
     assert first["reason"] == "refresh_page"
     message = first["description_placeholders"]["message"]
     assert "Vernieuw de browserpagina nu" in message and 'target="_self"' in message and "flow/refresh_nl.svg" in message
-    assert second["step_id"] == "general"
+    assert second["step_id"] == "general" and "NDOV-bestanden gedownload" in message
+
+
+async def test_refresh_message_does_not_claim_a_failed_download(hass, ready, monkeypatch):
+    from unittest.mock import AsyncMock  # noqa: PLC0415
+
+    monkeypatch.setattr(ready, "async_chb_state", AsyncMock(return_value="missing"))
+    monkeypatch.setattr(ready, "async_download_chb", AsyncMock(side_effect=OSError))
+    monkeypatch.setattr("custom_components.ovapi_bus_departures.config_flow.async_load_script", AsyncMock(return_value=True))
+    r = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    assert r["reason"] == "refresh_page" and "NDOV" not in r["description_placeholders"]["message"]
+
+
+async def test_summary_first_and_then_the_names(hass, ready):
+    f = await install(hass)
+    f.stop_at_summary = True
+    await f.send(query="", map=zone(52.0802, 4.2501, 250), more=more())
+    await f.send(stops=[MAIN])
+    r = await f.send(use="occasional", more={})
+    shown = r["description_placeholders"]
+    assert r["step_id"] == "summary" and not f.fields() and "success" not in shown
+    assert "flow/marker.svg" in shown["heading"] and "Manual" in shown["summary"]
+    assert "en_5.svg" in shown["stepper"] and "back=1" in shown["stepper"]
+    assert not hass.config_entries.async_entries(DOMAIN)  # nothing is saved yet
+    r = await f.send()
+    assert r["type"] is FlowResultType.CREATE_ENTRY and len(r["data"]["stops"]) == 1
+    shown = r["description_placeholders"]
+    assert "1 stop has been added" in shown["success"] and "en_6.svg" in shown["stepper"] and "summary" not in shown
