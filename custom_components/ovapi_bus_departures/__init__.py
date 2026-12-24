@@ -2,10 +2,8 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import logging
 from datetime import timedelta
-from pathlib import Path
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -28,10 +26,8 @@ from .const import (
     DEFAULT_LINE_SENSORS,
     DOMAIN,
     FIRST_REFRESH_TIMEOUT,
-    INTEGRATION_VERSION,
     NDOV_OUTDATED_DAYS,
     PLATFORMS,
-    STATIC_URL,
     TRIG_STARTUP,
 )
 from .coordinator import DutchBusConfigEntry, DutchBusData, StopCoordinator, dead_issue_id, issue_id
@@ -39,8 +35,9 @@ from .defaults import get_protection
 from .groups import async_group_stops, async_update_titles, stops_of_removed_groups
 from .health import get_health, get_trigger_log
 from .proximity import ProximityTracker
+from .recorder_hint import async_check_recorder
 from .services import async_register_services
-from .static_files import async_register_static
+from .static_files import async_load_script
 from .stops import get_stops, stop_key
 from .texts import Texts
 
@@ -51,21 +48,10 @@ ISSUE_OVAPI_INSECURE = "ovapi_insecure"  # up to 1.1.0 (unverified fallback); on
 ISSUE_OVAPI_TLS_FAILED = "ovapi_tls_failed"  # OVapi certificate not accepted (see tls.py)
 STARTUP_PARALLEL = 5  # at most this many stops fetch at the same time during the first refresh
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-CARD = "ovapi-departure-board.js"
-
-
-def card_url() -> str:
-    """The address of our script; it changes with the content, so a browser or phone never keeps an old one."""
-    content = (Path(__file__).parent / "static" / CARD).read_bytes()
-    return f"{STATIC_URL}/{CARD}?v={INTEGRATION_VERSION}-{hashlib.sha256(content).hexdigest()[:8]}"
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    if await async_register_static(hass) and "frontend" in hass.config.components:  # the departure board card, in every dashboard
-        from homeassistant.components.frontend import add_extra_js_url  # noqa: PLC0415
-
-        add_extra_js_url(hass, await hass.async_add_executor_job(card_url))
-
+    await async_load_script(hass)  # the departure board card, in every dashboard
     async_register_services(hass)
     return True
 
@@ -175,6 +161,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: DutchBusConfigEntry) -> 
             registry.async_remove(old.entity_id)
     entry.runtime_data.groups = await async_group_stops(hass, entry, {k: c.location for k, c in coordinators.items()})
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    async_check_recorder(hass, entry.entry_id, len(coordinators))
 
     # Start proximity only after the entities restored their settings (radius, on/off)
     tracker = ProximityTracker(hass, coordinators, list(entry.options.get(CONF_PERSONS, [])))

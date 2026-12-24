@@ -13,10 +13,11 @@ from pathlib import Path
 STATIC = Path(__file__).resolve().parent.parent / "custom_components" / "ovapi_bus_departures" / "static"
 STATIONS = {"nl": ("Setup", "Halte", "Instellingen", "Voltooien"), "en": ("Setup", "Stop", "Settings", "Finish")}
 FINISHED = {"nl": "Voltooid", "en": "Finished"}  # the last station once everything is done
-KINDS = "SdddSSS"  # S = station, d = dot between the first two stations; the index is the position in flow_view.py
+KINDS = "SddSSS"  # S = station, d = dot between the first two stations; the index is the position in flow_view.py
 WIDTH, LEFT, RIGHT, Y = 532, 13, 519, 14
 BLUE, BRIGHT, GREY, LINE = "#009ac7", "#18a9d6", "#7f7f7f", "#8c8c8c"
 MARKER_SIZE = 64
+REFRESH = {"nl": ("Pagina vernieuwen", 196), "en": ("Refresh the page", 186)}  # text and width of the button
 
 
 def _positions() -> list[float]:
@@ -95,6 +96,17 @@ def marker() -> str:
     )
 
 
+def refresh_button(label: str, width: int) -> str:
+    """The button of the first screen after the installation, in the shape of the buttons of Home Assistant."""
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="40" viewBox="0 0 {width} 40">'
+        f'<rect width="{width}" height="40" rx="20" fill="{BLUE}"/>'
+        '<path transform="translate(18 10) scale(.8333)" fill="#fff" d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 0 0-8 8 8 8 0 0 0 8 8'
+        'c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18a6 6 0 0 1-6-6 6 6 0 0 1 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z"/>'
+        f'<text x="46" y="25" font-family="Roboto,Noto,sans-serif" font-size="14" font-weight="500" fill="#fff">{label}</text></svg>\n'
+    )
+
+
 def main() -> None:
     folder = STATIC / "flow"
     folder.mkdir(exist_ok=True)
@@ -104,6 +116,8 @@ def main() -> None:
             (folder / f"{language}_{position}.svg").write_text(progress_line(names, position), encoding="utf-8")
     # the screens that change something have no progress line; the script still has to know them (see flow_view.stepper)
     (folder / "blank.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>\n', encoding="utf-8")
+    for language, (label, width) in REFRESH.items():
+        (folder / f"refresh_{language}.svg").write_text(refresh_button(label, width), encoding="utf-8")
     (folder / "marker.svg").write_text(marker(), encoding="utf-8")
 
 

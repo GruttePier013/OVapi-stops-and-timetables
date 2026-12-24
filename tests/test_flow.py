@@ -171,6 +171,7 @@ async def test_first_installation_from_start_to_summary(hass, ready):
     assert stop["tpc_codes"] == [OTHER] and "persons" not in stop and "follow" not in stop
     assert r["options"]["persons"] == ["person.anna"] and r["options"]["default_radius"] == 400
     assert r["options"]["stale_hours"] == 1
+    assert r["options"]["minute_updates"] is False
     await hass.async_block_till_done()
     assert state(hass, "select", "refresh_schedule", OTHER) == "every_30_min_rush"
     assert state(hass, "number", "proximity_radius", OTHER) == "400"
@@ -187,9 +188,9 @@ async def test_progress_line_moves_with_the_screens(hass, ready):
     seen.append(await f.send(stops=[MAIN]))
     seen.append(await f.send(use="routine", more={}))
     steps = [re.search(r"flow/nl_(\d)\.svg", r["description_placeholders"]["stepper"])[1] for r in seen]
-    assert steps == ["1", "2", "4", "5", "6"]
+    assert steps == ["0", "1", "3", "4", "5"]
     for lang in ("nl", "en"):
-        for i in range(7):
+        for i in range(6):
             assert (INTEGRATION / "static" / "flow" / f"{lang}_{i}.svg").is_file()
     assert "en_2.svg" in flow_view.stepper("en", 2)
 
@@ -966,3 +967,22 @@ async def test_the_notice_and_heading_of_added_stops(hass, ready):
     assert "2 haltes" in flow._heading([metro, bus])
     many = {**bus, "origin": {**bus["origin"], "lines": dict.fromkeys(map(str, range(1, 8)), "bus")}}
     assert "🚇\u00a054" in flow._summary([metro]) and "🚌\u00a01&ensp; 🚌\u00a02" in flow._summary([many])
+
+
+async def test_the_first_setup_asks_to_refresh_the_page_once(hass, ready):
+    """The page that is open during the installation does not have our script: refresh it, then go on."""
+    from unittest.mock import patch  # noqa: PLC0415
+
+    hass.config.language = "nl"
+    hass.config.components.add("frontend")
+    start = {"context": {"source": "user"}}
+    with patch("custom_components.ovapi_bus_departures.static_files.async_register_static", return_value=True), patch(
+        "homeassistant.components.frontend.add_extra_js_url"
+    ) as add:
+        first = await hass.config_entries.flow.async_init(DOMAIN, **start)
+        second = await hass.config_entries.flow.async_init(DOMAIN, **start)
+    add.assert_called_once()
+    assert first["reason"] == "refresh_page"
+    message = first["description_placeholders"]["message"]
+    assert "Vernieuw de browserpagina nu" in message and 'target="_self"' in message and "flow/refresh_nl.svg" in message
+    assert second["step_id"] == "general"

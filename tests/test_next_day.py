@@ -246,7 +246,7 @@ async def test_a_planned_time_stays_until_the_bus_leaves(hass, plan, freezer):
     assert not c.is_stale() and times(c.view())[0] == ("22", "05:53", "74", "TIMETABLE")
 
 
-async def test_an_empty_answer_leaves_the_planned_times(hass, plan, freezer):
+async def test_an_empty_answer_leaves_the_planned_times(hass, plan, freezer, entity_registry_enabled_by_default):
     """OVapi does not have a bus until shortly before it leaves, and sometimes not at all."""
     plan([row("14:48", "150"), row("16:48", "150")])  # 14:00, with an answer without departures
     e = entry([{"tpc_codes": [CODE], "name": "K"}], line_sensors=True, live_only=True)
@@ -542,7 +542,7 @@ async def test_the_marker_on_the_map(hass, plan, freezer, monkeypatch):
     assert marker() == "no_info" and hass.states.get("sensor.ovapi_k_departures").state == "Refresh data"
 
 
-async def test_how_many_still_come_today(hass, plan, freezer):
+async def test_how_many_still_come_today(hass, plan, freezer, entity_registry_enabled_by_default):
     freezer.move_to("2026-10-21 15:33:00+02:00")
     clocks = ["09:48", "11:48", "14:48", "16:48", "18:48", "20:48", "24:48"]
     bus = {

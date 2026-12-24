@@ -86,7 +86,7 @@ from .privacy import error_details
 from .profiles import BOARD, CUSTOM, OCCASIONAL, ROUTINE, USES, settings_of, stop_defaults, use_of
 from .proximity import in_home_zone
 from .schedules import SCHEDULES, ZONE_INTERVALS, ZONE_STOP_AFTER
-from .static_files import async_register_static
+from .static_files import async_load_script
 from .stops import get_stops, stop_key
 
 _LOGGER = logging.getLogger(__name__)
@@ -1466,10 +1466,22 @@ class DutchBusConfigFlow(EditStopsMixin, config_entries.ConfigFlow, domain=DOMAI
         return super()._existing() if self.source == config_entries.SOURCE_RECONFIGURE else []
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None):
-        """Get the stop file first (the first time only), then ask."""
-        await async_register_static(self.hass)  # the integration is not set up yet, the pictures are needed now
-        self._next_after_index = "general"
+        """Get the stop file first (the first time only), then ask.
+
+        Right after the installation this opens in a page that does not have our script yet, so the screens would miss
+        their layout. Then it only gets the stop file, and asks to refresh the page and start again.
+        """
+        self._next_after_index = "refresh_page" if await async_load_script(self.hass) else "general"
         return await self.async_step_download()
+
+    async def async_step_refresh_page(self, user_input: dict[str, Any] | None = None):
+        """The button opens the page again, now with our script, and starts this flow."""
+        await self._async_load_texts()
+        texts = self._t("flow_installed"), self._t("flow_installed_refresh"), self._t("flow_refresh_after")
+        return self.async_abort(
+            reason="refresh_page",
+            description_placeholders={"message": view.refresh_page(self._language or "en", *texts)},
+        )
 
     async def async_step_general(self, user_input: dict[str, Any] | None = None):
         """Asked once, before the first stop; every stop uses the answers. Later under *Configure -> Settings*."""
@@ -1491,7 +1503,7 @@ class DutchBusConfigFlow(EditStopsMixin, config_entries.ConfigFlow, domain=DOMAI
             **self._persons_field(given.get(CONF_PERSONS, [])),
             vol.Required(CONF_MORE): section(vol.Schema(more_fields), {"collapsed": True}),
         }
-        return await self._async_form("general", view.GENERAL, fields, last_step=False)
+        return await self._async_form("general", view.SETUP, fields, last_step=False)
 
     async def _async_finish_stops(self, stops: list[dict[str, Any]]):
         await self.async_set_unique_id(DOMAIN)
@@ -1499,7 +1511,8 @@ class DutchBusConfigFlow(EditStopsMixin, config_entries.ConfigFlow, domain=DOMAI
         return self.async_create_entry(
             title=self._title(),
             data={CONF_STOPS: stops},
-            options={**self._general, CONF_STALE_HOURS: DEFAULT_STALE_HOURS},
+            # not every minute: that is most of what ends up in the history (entries without the option keep doing it)
+            options={**self._general, CONF_STALE_HOURS: DEFAULT_STALE_HOURS, CONF_MINUTE_UPDATES: False},
             description_placeholders=self._done(
                 adding=True, heading=self._heading(stops, adding=True), success=await self._async_added(stops), summary=self._summary(stops)
             ),

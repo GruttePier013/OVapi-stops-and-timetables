@@ -465,7 +465,8 @@ async def test_card_is_added_to_the_frontend(hass, aioclient_mock):
         patch,  # noqa: PLC0415
     )
 
-    from custom_components.ovapi_bus_departures import async_setup, card_url  # noqa: PLC0415
+    from custom_components.ovapi_bus_departures import async_setup  # noqa: PLC0415
+    from custom_components.ovapi_bus_departures.static_files import card_url  # noqa: PLC0415
 
     hass.config.components.add("frontend")
     http = MagicMock(async_register_static_paths=AsyncMock())
@@ -475,4 +476,4 @@ async def test_card_is_added_to_the_frontend(hass, aioclient_mock):
         await async_setup(hass, {})
     http.async_register_static_paths.assert_awaited_once()
     add.assert_called_once_with(hass, card_url())
-    assert re.search(r"/ovapi-departure-board\.js\?v=2\.0\.0-[0-9a-f]{8}$", card_url())  # changes with the content
+    assert re.search(r"/ovapi-departure-board\.js\?v=2\.0\.1-[0-9a-f]{8}$", card_url())  # changes with the content

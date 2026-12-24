@@ -183,7 +183,7 @@ async def test_schedule_restored_after_restart(hass, aioclient_mock):
     assert hass.states.get("select.ovapi_k_refresh_frequency").state == "hourly"
 
 
-async def test_diagnostic_count_map_url_and_location(hass, aioclient_mock):
+async def test_diagnostic_count_map_url_and_location(hass, aioclient_mock, entity_registry_enabled_by_default):
     extra = {"j3": {"LinePublicNumber": "74", "DestinationName50": "X", "TargetDepartureTime": "2026-10-21T14:30:00",
                     "ExpectedDepartureTime": "2026-10-21T14:30:00", "TripStopStatus": "CANCEL"},
              "j4": {"LinePublicNumber": "73", "DestinationName50": "Eind", "ExpectedArrivalTime": "2026-10-21T14:31:00"}}
@@ -201,7 +201,7 @@ async def test_diagnostic_count_map_url_and_location(hass, aioclient_mock):
     assert trk.attributes["latitude"] == 52.08 and trk.attributes["longitude"] == 4.25
 
 
-async def test_zero_departures_counts_zero(hass, aioclient_mock):
+async def test_zero_departures_counts_zero(hass, aioclient_mock, entity_registry_enabled_by_default):
     aioclient_mock.get(URL.format("99900421"), json={"99900421": {"Stop": {}, "Passes": {}}})
     await setup(hass, entry([{"tpc_codes": ["99900421"], "name": "K"}]))
     eid = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, "99900421_fetched_departures")
@@ -340,7 +340,7 @@ async def test_dutch_names_and_single_location_entity(hass, aioclient_mock):
     # device info: what it is and who makes it
     dev = find_device(hass, "99900421")
     assert dev.manufacturer == "GruttePier013" and dev.model == "Public Transport timetables (OV-api)"
-    assert dev.sw_version == "2.0.0"
+    assert dev.sw_version == "2.0.1"
 
 
 async def test_map_logo_can_be_switched_off(hass, aioclient_mock):

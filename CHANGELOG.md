@@ -1,5 +1,10 @@
 # Changelog
 
+## [2.0.1]
+
+- Small enhancements to the first launch of the config flow after installation.
+- Added a repair notice, and fewer entities are enabled by default, so less historic data is written. From 6 stops on, you get a notice if the entities are not excluded from the recorder yet.
+
 ## [2.0.0]
 
 # 🚌 Meet the new 'OV-vertrektijden'

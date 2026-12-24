@@ -102,8 +102,8 @@ ID_SUFFIX = {
     "departure_events": "departure_events",
 }
 ENTITY_ID_PREFIX = "ovapi"
-INTEGRATION_VERSION = "2.0.0"  # same as manifest.json (shown as the software version of the stop devices)
-USER_AGENT = "HomeAssistant-ovapi_bus_departures/2.0.0 (custom integration; OVapi KV78Turbo client)"
+INTEGRATION_VERSION = "2.0.1"  # same as manifest.json (shown as the software version of the stop devices)
+USER_AGENT = "HomeAssistant-ovapi_bus_departures/2.0.1 (custom integration; OVapi KV78Turbo client)"
 STATIC_URL = "/ovapi_bus_departures_static"  # public path for the map logo (entity_picture)
 PDOK_URL = "https://api.pdok.nl/bzk/locatieserver/search/v3_1/free"
 PDOK_REVERSE_URL = "https://api.pdok.nl/bzk/locatieserver/search/v3_1/reverse"  # coordinates -> address
@@ -121,7 +121,7 @@ DAY_START_HOUR = 6  # refresh when the last bus is gone: only between these loca
 DAY_END_HOUR = 22
 CONF_DELAY_EVENT_MIN = "delay_event_minutes"  # extra delay (minutes) that fires a "delayed" event
 CONF_LIVE_ONLY = "live_only"  # live departures go first as next departure (default off)
-CONF_MINUTE_UPDATES = "minute_updates"  # rewrite minutes-until every minute (default on)
+CONF_MINUTE_UPDATES = "minute_updates"  # rewrite minutes-until every minute (off for new installations since 2.0.1)
 
 # Defaults for new stops (Configure -> Settings) and error protection
 CONF_DEFAULT_SCHEDULE = "default_schedule"

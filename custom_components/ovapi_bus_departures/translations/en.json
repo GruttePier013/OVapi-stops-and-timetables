@@ -21,7 +21,7 @@
         }
       },
       "download": {
-        "title": "Getting the stop file"
+        "title": "Downloading NDOV files"
       },
       "find": {
         "title": "Searching stops"
@@ -249,14 +249,15 @@
       "choose_stop": "Choose a stop."
     },
     "progress": {
-      "download": "Downloading.\nThe index holds all stop information in the Netherlands.",
+      "download": "This file indexes all departure locations\nand stops in the Netherlands:\nbus, tram, metro and ferry.",
       "find": "Checking the stops nearby live."
     },
     "abort": {
       "already_configured": "Already configured. Add stops via Configure.",
       "single_instance_allowed": "Already configured. Add stops via Configure.",
       "no_stops_configured": "There are no stops yet.",
-      "stop_saved": "{heading}\n\n{stepper}{success}\n\n{summary}"
+      "stop_saved": "{heading}\n\n{stepper}{success}\n\n{summary}",
+      "refresh_page": "{message}"
     },
     "create_entry": {
       "default": "{stepper}\n\n{heading}\n\n{success}\n\n{summary}\n\nChoose the entity name, that is how the stop is saved."
@@ -432,7 +433,7 @@
         "submit": "Save"
       },
       "download": {
-        "title": "Getting the stop file"
+        "title": "Downloading NDOV files"
       },
       "find": {
         "title": "Searching stops"
@@ -660,7 +661,7 @@
       "choose_stop": "Choose a stop."
     },
     "progress": {
-      "download": "Downloading.\nThe index holds all stop information in the Netherlands.",
+      "download": "This file indexes all departure locations\nand stops in the Netherlands:\nbus, tram, metro and ferry.",
       "find": "Checking the stops nearby live."
     },
     "abort": {
@@ -886,6 +887,10 @@
     "ovapi_tls_failed": {
       "title": "OVapi certificate not accepted",
       "description": "The certificate presented by v0.ovapi.nl could not be verified: it is not from a trusted authority, has expired, or is not issued for OVapi (ovapi.nl or 1313.nl). To protect your data no departures are fetched over this connection. This has to be fixed on OVapi's side; the issue disappears by itself on the first refresh that works again. Details are in the diagnostics (OV Timetables → ⋮ → Download diagnostics)."
+    },
+    "recorder": {
+      "title": "Recorder: exclude departure times from your database",
+      "description": "By default, the recorder stores departure times in your database.\n\n{entities} entities of {stops} stops of this integration now produce a lot of data. Home Assistant keeps every change. Optimize your database by excluding the OVapi data.\n\n📝 Put this in `configuration.yaml` and restart Home Assistant:\n\n{yaml}\n\n💡 Did you configure `recorder:` already? Then only add the last line to `entity_globs:`.\n\nYour automations and dashboards keep working."
     }
   },
   "selector": {
@@ -1162,6 +1167,15 @@
     },
     "flow_added": {
       "message": "Added."
+    },
+    "flow_installed": {
+      "message": "Refresh the browser page now"
+    },
+    "flow_installed_refresh": {
+      "message": "Setting up stops works best once the page is refreshed. NDOV files downloaded, indexed and ready to use."
+    },
+    "flow_refresh_after": {
+      "message": "Then click OK to continue."
     },
     "flow_follow_in": {
       "message": "You now follow {stops} in the province of {province}."

@@ -7,7 +7,6 @@ from typing import Any
 from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntity,
-    SensorStateClass,
 )
 from homeassistant.const import MATCH_ALL, EntityCategory, UnitOfLength
 from homeassistant.core import HomeAssistant, callback
@@ -573,7 +572,7 @@ class FetchedCount(MinuteTickerMixin, DutchBusEntity, SensorEntity):
     """Number of departures of OVapi that still come; 0 without data. The timetable is in RemainingToday."""
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_entity_registry_enabled_default = False  # changes with every departure; enable it on the device
 
     def __init__(self, coordinator: StopCoordinator) -> None:
         super().__init__(coordinator, "fetched_departures")
@@ -601,7 +600,7 @@ class RemainingToday(MinuteTickerMixin, DutchBusEntity, SensorEntity):
     """Number of departures that still come today, live or planned; counts down to 0."""
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_entity_registry_enabled_default = False  # changes with every departure; enable it on the device
 
     def __init__(self, coordinator: StopCoordinator) -> None:
         super().__init__(coordinator, "departures_remaining_today")

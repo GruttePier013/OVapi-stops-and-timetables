@@ -118,8 +118,10 @@ flowchart LR
     ST --> G[get_departures response]
 ```
 
-By default the refresh frequency is **Never**. Minutes until departure count down by themselves between
-refreshes; departed buses disappear.
+By default the refresh frequency is **Never**. Between refreshes, departed buses disappear by
+themselves and the card counts down the minutes. The attribute `minutes_until` only follows every minute when you
+switch on *Update the minutes until departure every minute* under **Configure → Settings**; since 2.0.1 it is off for a new
+installation.
 
 ## Requirements
 
@@ -134,7 +136,8 @@ refreshes; departed buses disappear.
 [![Open OV Timetables in the Marketplace of your Home Assistant.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=GruttePier013&repository=OVapi-stops-and-timetables&category=integration)
 
 1. Use the button, or go to **Settings → Marketplace** and search for **OV Timetables**.
-2. Select **Install**. The setup opens by itself. Not now? Later you find it under **Settings → Devices & services →
+2. Select **Install**. The setup opens by itself, gets the stop file and asks you to refresh the page once: Home
+   Assistant only loads the script for the screens together with a page. Not now? Later you find it under **Settings → Devices & services →
    Add integration → OV Timetables**.
 
 The Marketplace is the successor of HACS and took over what you had installed with HACS.
@@ -248,7 +251,7 @@ or more get a warning (OVapi is a free service).
 
 ### Diagnostics
 
-Paused, Distance to person, Departures fetched (of OVapi only), Departures remaining (still to come today: OVapi plus the rest of the timetable; attributes `ovapi`, `timetable` and `total_today`), Departures updated, and (disabled by default) Consecutive errors,
+Paused, Distance to person, Departures updated, and (disabled by default) Departures fetched (of OVapi only), Departures remaining (still to come today: OVapi plus the rest of the timetable; attributes `ovapi`, `timetable` and `total_today`), Consecutive errors,
 Distance to home, Stop code OVapi (timing point code), Stop code NDOV (quay).
 
 ### Global
@@ -523,6 +526,7 @@ service (see the [disclaimer](#disclaimer-and-use-of-the-ovapi-data)).
 | **OVapi is paused for a while** | too many errors, or HTTP 429 |
 | **OVapi certificate not accepted** | the OVapi certificate failed the check (see [Privacy and security](#privacy-and-security)) |
 | **No departures at stop …** | no departure at all for 7 days (the code may no longer exist) |
+| **Recorder: exclude departure times from your database** | with six stops or more: how to [exclude them from the recorder](#history-recorder); you can ignore it |
 | **NDOV stop file is outdated** | the downloaded stop file is old |
 
 ## History (recorder)
@@ -534,18 +538,17 @@ keeps them for 10 days by default.
 
 OVapi says its data may not be stored for more than 30 minutes (see the
 [disclaimer](#disclaimer-and-use-of-the-ovapi-data)). To keep the realtime data out of your history,
-exclude the integration's entities from the recorder in `configuration.yaml`:
+exclude the integration's entities from the recorder in `configuration.yaml` and restart Home Assistant. An
+integration cannot do this for you. With six stops or more, a notice under *Repairs* reminds you; you can ignore it.
 
 ```yaml
 recorder:
   exclude:
     entity_globs:
-      - sensor.ovapi_*
-      - binary_sensor.ovapi_*
-      - event.ovapi_*
+      - "*.ovapi_*"
 ```
 
-This also leaves out the diagnostic sensors. If you renamed entity IDs, list those as well. The dashboards,
+This leaves out everything of this integration. If you renamed entity IDs, list those as well. The dashboards,
 automations and the `get_departures` action keep working: they use the current state, not the history.
 
 ## Troubleshooting

@@ -79,7 +79,9 @@ onnodig te belasten, staat de **vernieuwingsfrequentie standaard op *Nooit***. E
 ververst als je op **Vernieuwen** drukt, een schema loopt dat je zelf kiest, of een persoon of
 apparaat in de zone van een halte komt.
 
-Tussen twee verversingen tellen de minuten tot vertrek vanzelf af, en vertrokken bussen verdwijnen.
+Tussen twee verversingen verdwijnen vertrokken bussen vanzelf en telt de kaart de minuten af. Het attribuut
+`minutes_until` loopt alleen elke minuut mee als je *Minuten tot vertrek elke minuut bijwerken* aanzet bij
+**Configureren → Instellingen**; sinds 2.0.1 staat dat bij een nieuwe installatie uit.
 
 ## 3. Installeren
 
@@ -88,7 +90,8 @@ Tussen twee verversingen tellen de minuten tot vertrek vanzelf af, en vertrokken
 [![Open OV Timetables in de Marketplace van je Home Assistant.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=GruttePier013&repository=OVapi-stops-and-timetables&category=integration)
 
 1. Gebruik de knop, of ga naar **Instellingen → Marketplace** en zoek **OV Timetables**.
-2. Kies **Installeren**. De setup opent vanzelf. Liever later? Dan staat hij onder Instellingen → Apparaten & diensten →
+2. Kies **Installeren**. De setup opent vanzelf, haalt het haltebestand op en vraagt je de pagina één keer te
+   vernieuwen: Home Assistant laadt het script voor de schermen alleen samen met een pagina. Liever later? Dan staat hij onder Instellingen → Apparaten & diensten →
    *Integratie toevoegen* → **OV-vertrektijden**.
 
 De Marketplace is de opvolger van HACS en heeft overgenomen wat je met HACS had geïnstalleerd.
@@ -493,6 +496,7 @@ Meldingen onder **Reparaties**:
 | **OVapi is tijdelijk gepauzeerd** | te veel fouten of HTTP 429 |
 | **OVapi-certificaat niet geaccepteerd** | het certificaat van OVapi kwam niet door de controle (zie stap 16) |
 | **Geen vertrektijden bij halte …** | 7 dagen lang geen enkel vertrek (de code bestaat misschien niet meer) |
+| **Recorder: sluit vertrektijden uit van je database** | vanaf zes haltes: sluit ze uit van de [recorder](#14-geschiedenis-recorder), of negeer de melding |
 | **Haltebestand van NDOV Loket is verouderd** | download het opnieuw via *Halte toevoegen → Meer opties* |
 
 ## 14. Geschiedenis (recorder)
@@ -504,18 +508,18 @@ entiteit: *Vertrektijden*, *Volgende vertrek*, *Halte op kaart*, de lijnsensoren
 
 Volgens OVapi mogen de gegevens niet langer dan 30 minuten bewaard worden (zie de
 [disclaimer](#17-disclaimer-en-gebruik-van-de-ovapi-gegevens)). Houd de realtime gegevens buiten je
-geschiedenis door de entiteiten van de integratie uit te sluiten in `configuration.yaml`:
+geschiedenis door de entiteiten van de integratie uit te sluiten in `configuration.yaml` en Home Assistant opnieuw
+te starten. Een integratie kan dat niet zelf doen. Vanaf zes haltes herinnert een melding onder *Reparaties* je
+eraan; die kun je negeren.
 
 ```yaml
 recorder:
   exclude:
     entity_globs:
-      - sensor.ovapi_*
-      - binary_sensor.ovapi_*
-      - event.ovapi_*
+      - "*.ovapi_*"
 ```
 
-Daarmee vallen ook de diagnose-sensoren weg. Heb je entiteit-id's hernoemd, zet die er dan ook bij.
+Daarmee valt alles van deze integratie weg. Heb je entiteit-id's hernoemd, zet die er dan ook bij.
 Dashboards, automatiseringen en de actie `get_departures` blijven werken: die gebruiken de huidige status,
 niet de geschiedenis.
 

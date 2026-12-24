@@ -8,7 +8,7 @@ from custom_components.ovapi_bus_departures.const import DOMAIN
 
 from .test_flow import HOME, MAIN, OTHER, _tz, configure, entry, install, more, ready, setup, zone  # noqa: F401
 
-SETUP, GENERAL, SEARCH, _WHICH, STOP, SETTINGS, _DONE = range(7)
+SETUP, SEARCH, _WHICH, STOP, SETTINGS, _DONE = range(6)
 
 
 async def back(f, position):
@@ -27,7 +27,7 @@ async def test_back_through_the_first_installation_keeps_what_was_filled_in(hass
     assert f.r["step_id"] == "refresh"
     assert await back(f, STOP) == "select_stop" and f.default("stops") == [OTHER]
     assert await back(f, SETUP) == "search" and f.default("location", "map")["radius"] == 300
-    assert await back(f, GENERAL) == "general"
+    assert await back(f, SETUP) == "general"
     assert f.default("persons") == ["person.anna"] and f.default("radius", "more") == 700
     flow = f.manager._progress[f.r["flow_id"]]
     assert "back=1" not in f.r["description_placeholders"]["stepper"]  # nowhere to go, so no button
@@ -200,7 +200,7 @@ async def test_the_address_for_following(hass, ready, lookups, hass_client, hass
     for wrong in ({}, {"query": "x", "latitude": 100, "longitude": 4}, {"query": "x", "latitude": "a", "longitude": 4}, []):
         assert (await client.post(url, json=wrong)).status == 400
     assert (await client.post(url.replace(f.r["flow_id"], "x"), json={"query": "x"})).status == 404
-    assert await back(f, GENERAL) == "general"
+    assert await back(f, SETUP) == "general"
     assert (await client.post(url, json={"query": "Dorpsplein 1"})).status == 404  # another screen is open
     hass_admin_user.groups = []
     assert (await client.post(url, json={"query": "Dorpsplein 1"})).status == 401
@@ -214,7 +214,7 @@ async def test_the_progress_line_is_only_there_while_adding_a_stop(hass, ready):
         return "blank.svg" not in result["description_placeholders"]["stepper"]
 
     f = await configure(hass, e, "settings")
-    assert not line(f.r) and "&amp;step=en_5&amp;flow=" in f.r["description_placeholders"]["stepper"]
+    assert not line(f.r) and "&amp;step=en_4&amp;flow=" in f.r["description_placeholders"]["stepper"]
     assert f.r["description_placeholders"]["stepper"].startswith("<audio><img ")  # takes no room on the screen
     r = await f.send(follow={"persons": []}, presence={}, workdays={}, display={}, protection={})
     assert r["reason"] == "settings_saved" and not line(r)

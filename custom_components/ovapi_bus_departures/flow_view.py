@@ -8,12 +8,13 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from html import escape
 
-from .const import INTEGRATION_VERSION, STATIC_URL
+from .const import DOMAIN, INTEGRATION_VERSION, STATIC_URL
 from .parser import sorted_lines
 
 # Positions on the progress line (static/flow/<language>_<position>.svg, made by scripts/flow_images.py).
 # Always the same four stations; the dots between the first two only show while the first one is active.
-SETUP, GENERAL, SEARCH, WHICH, STOP, SETTINGS, DONE = range(7)
+# The questions before the very first stop are the first station itself, so looking for a stop is always the first dot.
+SETUP, SEARCH, WHICH, STOP, SETTINGS, DONE = range(6)
 MODE_ICONS = {"bus": "🚌", "tram": "🚋", "metro": "🚇", "boat": "⛴️"}
 MUTED, RED, GREEN = "#8c8c8c", "#db4437", "#43a047"
 SPACE = '<font size="1"><br></font>'  # a little air: margins cannot be set
@@ -21,7 +22,7 @@ LINES_BELOW_EACH_OTHER = 4
 EMPTY_ROW = '<tr><td colspan="2"><font size="1">&nbsp;</font></td></tr>'  # the same between the rows of a table
 LINE_ROW = '<tr><td colspan="2"><hr></td></tr>'
 
-PICTURES = "283558a8"  # changes with the pictures, so a browser never keeps old ones (checked by the tests)
+PICTURES = "861ee381"  # changes with the pictures, so a browser never keeps old ones (checked by the tests)
 
 Translate = Callable[..., str]
 
@@ -100,6 +101,21 @@ def info(text: str) -> str:
 
 def success(title: str, text: str) -> str:
     return f'<ha-alert alert-type="success" title="{escape(title)}">{escape(text)}</ha-alert>'
+
+
+def refresh_page(language: str, title: str, text: str, after: str) -> str:
+    """Asks to refresh the page, with a button that does it.
+
+    Home Assistant allows no real button in a text, so it is a picture in a link. The target makes the browser load the
+    page again; without it Home Assistant only changes screens inside the page that is open.
+    """
+    link = f"/config/integrations/dashboard/add?domain={DOMAIN}"
+    picture = _image(f"refresh_{'nl' if language == 'nl' else 'en'}")
+    return (
+        f"{success(title, text)}\n\n"
+        f'<a href="{link}" target="_self">{picture}</a>\n\n'
+        f'<font color="grey">{escape(after)}</font>'
+    )
 
 
 def rows(items: Iterable[tuple[str, str]]) -> str:

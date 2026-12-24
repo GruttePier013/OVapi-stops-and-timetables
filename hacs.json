@@ -1,5 +1,5 @@
 {
-  "name": "OV Timetables",
+  "name": "OV-vertrektijden / OV Timetables",
   "country": "NL",
   "homeassistant": "2026.3.0",
   "zip_release": true,

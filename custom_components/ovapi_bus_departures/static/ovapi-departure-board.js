@@ -12,7 +12,7 @@
  *
  * Minutes until departure count down in the browser (from the departure time), without asking OVapi.
  */
-const OVAPI_CARD_VERSION = "2.0.0";
+const OVAPI_CARD_VERSION = "2.0.1";
 
 const OVAPI_TEXTS = {
   en: {
@@ -373,9 +373,9 @@ class OvapiDepartureBoardEditor extends HTMLElement {
  * Going back in the configuration screens: the progress line on top is a picture; a click on an earlier step takes
  * the flow back to that screen (see back.py). The dialog of Home Assistant then fetches the screen as usual.
  */
-const OVAPI_STEPS = [13, 55.2, 97.3, 139.5, 181.7, 350.3, 519]; // as drawn by scripts/flow_images.py
+const OVAPI_STEPS = [13, 69.2, 125.4, 181.7, 350.3, 519]; // as drawn by scripts/flow_images.py
 const OVAPI_STEPS_WIDTH = 532;
-const OVAPI_FIRST_STATION = 4; // before this one the dots of the first part are shown
+const OVAPI_FIRST_STATION = 3; // before this one the dots of the first part are shown
 
 function ovapiClickedStep(event) {
   const path = event.composedPath();
@@ -457,8 +457,8 @@ function ovapiStyleText(shown) {
  * lookups are done by the integration (see back.py). The map field of Home Assistant has a second search field of its
  * own (since 2026.12); that one is hidden here, as it does the same without telling the field on top.
  */
-const OVAPI_SEARCH_STEP = 2; // the position of the search screen on the progress line
-const OVAPI_EDIT_STEP = 5;
+const OVAPI_SEARCH_STEP = 1; // the position of the search screen on the progress line
+const OVAPI_EDIT_STEP = 4;
 const OVAPI_TYPING_MS = 800; // look up what is typed after this pause
 let ovapiSearch = null; // the open search screen: { flow, field, map, typed, asked, turn, timer }
 let ovapiWatch = 0;
@@ -826,6 +826,60 @@ function ovapiMessage(map, text) {
   else map.shadowRoot?.prepend(ovapiElement("p", "ovapi-message", text));
 }
 
+/*
+ * Home Assistant draws a screen in parts, and what this script adds can only follow after that. So a new screen of ours
+ * stays invisible until it is complete, usually a few frames. It is never kept back for longer than OVAPI_COVER_MS.
+ */
+const OVAPI_COVER_MS = 800;
+
+function ovapiSize(root) {
+  let size = 0;
+  for (const el of root.querySelectorAll("*")) {
+    size += 1;
+    if (el.shadowRoot && el.localName !== "ha-locations-editor") size += ovapiSize(el.shadowRoot); // a map keeps drawing
+  }
+  return size;
+}
+
+function ovapiCover(dialog, look) {
+  let last;
+  let covered = [];
+  let until = 0;
+  let size = 0;
+  const uncover = () => {
+    for (const el of covered) el.style.opacity = "";
+    covered = [];
+  };
+  const frame = (now) => {
+    if (!ovapiWatch || !dialog.isConnected) return uncover();
+    requestAnimationFrame(frame);
+    const step = dialog._step;
+    const stepper = step?.description_placeholders?.stepper?.replaceAll("&amp;", "&");
+    if (step !== last) {
+      uncover();
+      last = step;
+      if (!stepper?.includes("/ovapi_bus_departures_static/")) return;
+      covered = [...dialog.shadowRoot.querySelectorAll('step-flow-form, step-flow-menu, step-flow-abort, step-flow-create-entry, ha-dialog-footer')];
+      for (const el of covered) el.style.opacity = "0"; // not hidden: that would take the focus away
+      until = now + OVAPI_COVER_MS;
+      size = 0;
+      setTimeout(() => step === last && uncover(), OVAPI_COVER_MS * 2);
+    }
+    if (!covered.length) return;
+    try {
+      const src = ovapiScreen(dialog)?.image.getAttribute("src");
+      if (src && stepper.includes(src)) look(); // not on what is left of the screen before
+      const before = size;
+      size = ovapiSize(dialog.shadowRoot);
+      if ((src && stepper.includes(src) && size === before) || now > until) uncover();
+    } catch (err) {
+      uncover();
+      console.warn("OVapi: a screen could not be completed", err);
+    }
+  };
+  requestAnimationFrame(frame);
+}
+
 /* Looks a few times a second which screen is shown, only while a dialog with our screens is open. */
 function ovapiWatchDialog(dialog) {
   if (ovapiWatch) return;
@@ -833,17 +887,12 @@ function ovapiWatchDialog(dialog) {
   const look = () => {
     const shown = dialog.isConnected ? ovapiScreen(dialog) : undefined;
     const screen = shown && ovapiSearchScreen(dialog, shown);
-    missed = screen === undefined ? missed + 1 : 0;
     if (shown) {
       ovapiStyleText(shown);
       ovapiShowBack(dialog, shown);
       ovapiTidyChips(dialog.shadowRoot);
     }
-    if (missed > 50) {
-      clearInterval(ovapiWatch);
-      ovapiWatch = 0;
-      ovapiSearch = null;
-    } else if (!screen) {
+    if (!screen) {
       ovapiSearch = null;
       if (screen === null) {
         ovapiShowMarker(dialog);
@@ -861,9 +910,26 @@ function ovapiWatchDialog(dialog) {
       ovapiTidyMap(screen.map);
       ovapiTidyIntro(shown, ovapiSearch);
     }
+    return screen !== undefined;
   };
-  ovapiWatch = setInterval(look, 200);
+  ovapiWatch = setInterval(() => {
+    const open = dialog.isConnected && dialog._params; // also during a long download, which has no picture of ours
+    const ours = open && [open.domain, open.startFlowHandler, dialog._step?.handler].includes("ovapi_bus_departures");
+    missed = look() || ours ? 0 : missed + 1;
+    if (missed <= 50 && dialog.isConnected) return;
+    clearInterval(ovapiWatch);
+    ovapiWatch = 0;
+    ovapiSearch = null;
+  }, 200);
   look();
+  ovapiCover(dialog, look);
+}
+
+/* Be there from the first screen on: the dialog is added to the page just after Home Assistant asks for it. */
+function ovapiDialogOpens(tries = 300) {
+  const dialog = document.querySelector("home-assistant")?.shadowRoot?.querySelector("dialog-data-entry-flow");
+  if (dialog?.shadowRoot && dialog._params) ovapiWatchDialog(dialog);
+  else if (tries) requestAnimationFrame(() => ovapiDialogOpens(tries - 1));
 }
 
 function ovapiSetField(el, value) {
@@ -933,6 +999,10 @@ function ovapiMapOpened() {
 }
 
 if (!customElements.get("ovapi-departure-board")) {
+  document.addEventListener("show-dialog", (event) => {
+    if (event.detail?.dialogTag === "dialog-data-entry-flow") ovapiDialogOpens();
+  });
+  ovapiDialogOpens(1); // it may be open already
   for (const kind of ["click", "focusin", "expanded-changed"]) {
     document.addEventListener(kind, (event) => {
       const dialog = event.composedPath().find((el) => el.localName === "dialog-data-entry-flow");

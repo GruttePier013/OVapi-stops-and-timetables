@@ -21,7 +21,7 @@
         }
       },
       "download": {
-        "title": "Haltebestand ophalen"
+        "title": "NDOV-bestanden downloaden"
       },
       "find": {
         "title": "Haltes zoeken"
@@ -249,14 +249,15 @@
       "choose_stop": "Kies een halte."
     },
     "progress": {
-      "download": "Bezig met downloaden.\nHet bestand bevat de gegevens van alle haltes in Nederland.",
+      "download": "Dit bestand bevat alle vertrekpunten\nen haltes in Nederland:\nbus, tram, metro en veerboot.",
       "find": "De haltes in de buurt worden live gecontroleerd."
     },
     "abort": {
       "already_configured": "Er is al een configuratie. Voeg haltes toe via Configureren.",
       "single_instance_allowed": "Er is al een configuratie. Voeg haltes toe via Configureren.",
       "no_stops_configured": "Er zijn nog geen haltes ingesteld.",
-      "stop_saved": "{heading}\n\n{stepper}{success}\n\n{summary}"
+      "stop_saved": "{heading}\n\n{stepper}{success}\n\n{summary}",
+      "refresh_page": "{message}"
     },
     "create_entry": {
       "default": "{stepper}\n\n{heading}\n\n{success}\n\n{summary}\n\nKies de entiteitsnaam. Daarmee wordt de halte vastgelegd."
@@ -432,7 +433,7 @@
         "submit": "Opslaan"
       },
       "download": {
-        "title": "Haltebestand ophalen"
+        "title": "NDOV-bestanden downloaden"
       },
       "find": {
         "title": "Haltes zoeken"
@@ -660,7 +661,7 @@
       "choose_stop": "Kies een halte."
     },
     "progress": {
-      "download": "Bezig met downloaden.\nHet bestand bevat de gegevens van alle haltes in Nederland.",
+      "download": "Dit bestand bevat alle vertrekpunten\nen haltes in Nederland:\nbus, tram, metro en veerboot.",
       "find": "De haltes in de buurt worden live gecontroleerd."
     },
     "abort": {
@@ -886,6 +887,10 @@
     "ovapi_tls_failed": {
       "title": "Certificaat van OVapi niet geaccepteerd",
       "description": "Het certificaat van v0.ovapi.nl kon niet worden gecontroleerd: het komt niet van een vertrouwde uitgever, is verlopen, of is niet uitgegeven voor OVapi (ovapi.nl of 1313.nl). Om je gegevens te beschermen worden via deze verbinding geen vertrektijden opgehaald. Dit moet aan de kant van OVapi worden opgelost; de melding verdwijnt vanzelf bij de eerste vernieuwing die weer lukt. Details staan in de diagnostiek (OV-vertrektijden → ⋮ → Diagnostiek downloaden)."
+    },
+    "recorder": {
+      "title": "Recorder: sluit vertrektijden uit van je database",
+      "description": "Vertrektijden worden standaard opgeslagen in je database via de recorder.\n\n{entities} entiteiten van {stops} haltes van deze integratie produceren nu veel gegevens. Home Assistant bewaart elke wijziging. Optimaliseer je database door de OVapi-gegevens uit te sluiten.\n\n📝 Zet dit in `configuration.yaml` en start Home Assistant opnieuw:\n\n{yaml}\n\n💡 Heb je de `recorder:` al geconfigureerd? Voeg dan enkel de laatste regel toe aan `entity_globs:`.\n\nJe automatiseringen en dashboards blijven werken."
     }
   },
   "selector": {
@@ -1162,6 +1167,15 @@
     },
     "flow_added": {
       "message": "Toegevoegd."
+    },
+    "flow_installed": {
+      "message": "Vernieuw de browserpagina nu"
+    },
+    "flow_installed_refresh": {
+      "message": "De configuratie van haltes werkt het beste als de pagina is ververst. NDOV-bestanden gedownload, geïndexeerd en klaar voor gebruik."
+    },
+    "flow_refresh_after": {
+      "message": "Klik daarna op OK om verder te gaan."
     },
     "flow_follow_in": {
       "message": "Je volgt nu {stops} in de provincie {province}."

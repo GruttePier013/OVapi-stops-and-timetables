@@ -1,3 +1,5 @@
+from unittest.mock import PropertyMock, patch
+
 import pytest
 
 pytest_plugins = "pytest_homeassistant_custom_component"
@@ -63,3 +65,12 @@ def _no_schedule_spread(monkeypatch):
     """Scheduled refreshes start at the clock time in the tests; the spread has its own test."""
     from custom_components.ovapi_bus_departures import coordinator  # noqa: PLC0415
     monkeypatch.setattr(coordinator, "SCHEDULE_SPREAD_S", 0)
+
+
+@pytest.fixture
+def entity_registry_enabled_by_default():
+    """Also add the entities that are off for a new stop."""
+    with patch(
+        "homeassistant.helpers.entity.Entity.entity_registry_enabled_default", new_callable=PropertyMock, return_value=True
+    ):
+        yield

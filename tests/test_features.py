@@ -209,7 +209,7 @@ async def test_zone_switch_default_off_inside_home_zone(hass, aioclient_mock):
     assert hass.states.get(eid(hass, "refresh_on_approach", "switch", "99900422")).state == "on"
 
 
-async def test_map_entity_named_after_stop_and_remaining_count_decreases(hass, aioclient_mock, freezer):
+async def test_map_entity_named_after_stop_and_remaining_count_decreases(hass, aioclient_mock, freezer, entity_registry_enabled_by_default):
     from homeassistant.util import dt as dt_util  # noqa: PLC0415
     from pytest_homeassistant_custom_component.common import async_fire_time_changed  # noqa: PLC0415
     aioclient_mock.get(URL.format("99900421"), json=passes("99900421"))

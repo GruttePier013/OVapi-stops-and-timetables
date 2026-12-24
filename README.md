@@ -89,7 +89,7 @@ You select and can filter on destinations relevant to you. Stops are split by di
 [![Open OV Timetables in the Marketplace of your Home Assistant.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=GruttePier013&repository=OVapi-stops-and-timetables&category=integration)
 
 1. Use the button, or go to **Settings → Marketplace** and search for **OV Timetables**.
-2. Select **Install**. The setup opens by itself.
+2. Select **Install**. The setup opens by itself, gets the stop file and asks you to refresh the page once.
 3. Type an address or stop name, choose your stops and say what you use them for. Done.
 
 The Marketplace is in Home Assistant 2026.11 and newer; for an older version, see
