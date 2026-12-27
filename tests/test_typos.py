@@ -1,4 +1,5 @@
 """Typos in the place or address: fuzzy matching and the PDOK spell checker."""
+import json
 import re
 
 import pytest
@@ -70,6 +71,21 @@ async def test_unrecognised_but_only_result_is_kept(hass, aioclient_mock):
     """No better candidate: behave as before and use what PDOK found for the input."""
     router(aioclient_mock, {"Voorbeeldstad Centrum": [TOWN]})
     assert (await DutchBusApi(hass).async_locate("Voorbeeldstad Centrum"))[2:] == ("Voorbeeldstad Centrum", "woonplaats")
+
+
+async def test_an_address_in_another_town_is_no_answer(hass, aioclient_mock, tmp_path):
+    """'Utrecht Centraal Perron C' went to Breda: PDOK answers with anything that has one word in common."""
+    api = DutchBusApi(hass)
+    api.index_path = tmp_path / "index.json"
+    api.index_path.write_text(json.dumps({"quays": [["q", "p", "Markt", "Voorbeeldstad", "", 52.1, 4.3, 0, "bus"]]}))
+    away = doc("Perron, Elders", "weg", 4.78, 51.59)
+    text = "Voorbeeldstad Centraal Perron C"
+    router(aioclient_mock, {text: [away]})
+    with pytest.raises(AddressNotFound):
+        await api.async_locate(text)
+    aioclient_mock.clear_requests()
+    router(aioclient_mock, {text: [away, STREET]})  # something in the right town goes before the first answer
+    assert (await api.async_locate(text))[:2] == (52.08, 4.25)
 
 
 def test_spelling_corrections_shapes():

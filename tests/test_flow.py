@@ -1018,6 +1018,51 @@ def test_find_stops_by_name():
     assert names("Utrecht") == [] and names("Neude, Zwolle") == [] and names("") == []
 
 
+def station():
+    def row(name, side, lat, lon, town="Utrecht"):
+        return [f"NL:Q:{round(lat * 1e4)}{round(lon * 1e4)}", f"{name} {town}", name, town, side, lat, lon, 0, "bus"]
+
+    return {"psa": {}, "quays": [
+        row("CS Jaarbeurszijde", "C1", 52.0882, 5.1092), row("CS Jaarbeurszijde", "C8", 52.0889, 5.1092),
+        row("CS Centrumzijde", "D1", 52.0905, 5.1115), row("Centraal Museum", "", 52.0838, 5.1260),
+        row("Centraal Station", "C", 51.5955, 4.7800, "Breda"), row("Perronstraat", "", 51.59, 4.78, "Breda"),
+    ]}
+
+
+@pytest.mark.parametrize(("query", "expected"), [
+    ("Utrecht Centraal Perron C", {"CS Jaarbeurszijde"}),  # C is C1 to C8
+    ("Utrecht, CS platform C8", {"CS Jaarbeurszijde"}),
+    ("Utrecht Centraal Station", {"CS Jaarbeurszijde", "CS Centrumzijde"}),
+    ("Utrecht Centraal", {"CS Jaarbeurszijde", "CS Centrumzijde", "Centraal Museum"}),
+    ("Utrecht Centraal perron Z", {"CS Jaarbeurszijde", "CS Centrumzijde", "Centraal Museum"}),  # no such platform
+    ("Breda CS", {"Centraal Station"}),
+    ("Utrecht perron C", set()),  # just a town
+    ("perronstraat", {"Perronstraat"}),
+])
+def test_a_station_and_its_platforms_by_name(query, expected):
+    assert {s["name"] for s in chb.find_stops(station(), query, 52.0, 5.0)} == expected
+
+
+def test_a_platform_points_out_the_quay():
+    (found,) = chb.find_stops(station(), "utrecht cs perron c8", 52.0, 5.0)
+    assert (found["lat"], found["lon"]) == (52.0889, 5.1092)
+    assert chb.split_platform("Utrecht CS") == (["utrecht", "cs"], None)
+    assert chb.split_platform("Utrecht CS perron") == (["utrecht", "cs"], "")
+
+
+async def test_the_platform_is_shown_when_it_was_asked_for(hass, ready):
+    ready.index_path.write_text(json.dumps({**station(), "version": chb.INDEX_VERSION}), encoding="utf-8")
+    hass.config.language = "nl"
+    for query, shown in (("Utrecht Centraal perron C", True), ("Utrecht, CS Jaarbeurszijde", False)):
+        f = await install(hass)
+        await f.send(query=query, more=more(radius=500))
+        assert f.r["step_id"] == "select_stop"
+        labels = [o["label"] for o in f.fields()["stops"].config["options"]]
+        assert any("· perron C1" in label for label in labels)  # two of them look the same: then always
+        assert any("· perron D1" in label for label in labels) is shown
+        assert not any("Breda" in label for label in labels)
+
+
 def test_every_dynamic_text_exists_in_both_languages():
     source = "".join((INTEGRATION / f).read_text(encoding="utf-8") for f in ("config_flow.py", "flow_view.py"))
     keys = set(re.findall(r'"(flow_[a-z_]+)"', source)) | {f"flow_activity_{a}" for a in ("in_vehicle", "still")}

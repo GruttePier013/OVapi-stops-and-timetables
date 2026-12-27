@@ -1424,6 +1424,9 @@
     "flow_timetable": {
       "message": "dienstregeling"
     },
+    "flow_platform": {
+      "message": "perron {platform}"
+    },
     "flow_hidden_unknown": {
       "message": "OVapi geeft voor deze haltes geen actuele vertrektijden. Ze zijn daarom niet te kiezen."
     },

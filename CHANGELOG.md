@@ -5,6 +5,7 @@
 - Small fixes to the device creation flow in Home Assistant.
 - Searching for stops no longer asks OVapi about every stop nearby, only about the stops you choose.
 - New step while adding a stop: choose which lines you want to see, with a label per line.
+- Searching for a station or platform (`Utrecht Centraal perron C`) finds its stops and no longer ends up in another town.
 
 ## [2.0.1]
 

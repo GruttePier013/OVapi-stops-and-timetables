@@ -167,7 +167,7 @@ While you add a stop, a progress line shows where you are: *Setup → Stop → S
    counts as near and the [activity](#refreshing) from the companion app. Change them later under
    *Configure → Settings*.
 3. **Add a stop.** The field holds the address of your Home Assistant home; just search, or type another address,
-   a stop name (`Neude, Utrecht`) or a TPC code. *Choose on the map*: the pin follows the
+   a stop name (`Neude, Utrecht`), a station with its platform (`Utrecht Centraal perron C`) or a TPC code. *Choose on the map*: the pin follows the
    address you type, and moving the pin fills in its address. Drag the edge of the circle to search closer or further. *More options*: transport, get the stop file again.
 4. **Choose your stops.** Every direction is its own stop. At most 25 are listed. Searching covers 500 m by
    default (the circle on the map). No stop found? The screen offers to search again twice as far; you can change that

@@ -1424,6 +1424,9 @@
     "flow_timetable": {
       "message": "timetable"
     },
+    "flow_platform": {
+      "message": "platform {platform}"
+    },
     "flow_hidden_unknown": {
       "message": "OVapi has no live departure times for these stops, so you cannot choose them."
     },

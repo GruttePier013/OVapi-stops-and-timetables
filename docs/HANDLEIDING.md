@@ -117,7 +117,7 @@ Tijdens het toevoegen laat een lijn bovenaan zien waar je bent: *Setup → Halte
    ‘in de buurt’ telt en de [activiteit](#7-verversen) uit de companion-app. Later aanpassen kan via
    *Configureren → Instellingen*.
 3. **Halte toevoegen.** In het veld staat het adres van je Home Assistant-thuis; zoek meteen, of typ een ander adres,
-   een haltenaam (`Neude, Utrecht`) of een TPC-code. *Selecteren via kaart-modus*: de pin volgt het adres dat
+   een haltenaam (`Neude, Utrecht`), een station met perron (`Utrecht Centraal perron C`) of een TPC-code. *Selecteren via kaart-modus*: de pin volgt het adres dat
    je typt, en als je de pin verplaatst, verandert het adres mee. Sleep de rand van de cirkel om dichterbij of verder weg te zoeken. *Meer opties*: het soort vervoer en het haltebestand opnieuw ophalen.
 4. **Kies je haltes.** Elke rijrichting is een eigen halte. Je ziet er maximaal 25. Er wordt standaard binnen 500 m
    gezocht (de cirkel op de kaart). Niets gevonden? Dan kun je op hetzelfde scherm nog eens zoeken met een twee keer zo grote

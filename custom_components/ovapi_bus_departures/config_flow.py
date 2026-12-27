@@ -25,7 +25,7 @@ from homeassistant.util import dt as dt_util
 from . import flow_view as view
 from .api import AddressNotFound, get_api, scaled
 from .back import async_register_flow
-from .chb import compass
+from .chb import compass, split_platform
 from .const import (
     ACTIVITIES,
     CONF_API_MAX_ERRORS,
@@ -257,6 +257,7 @@ class StopFlowMixin(_FlowBase):
     _error: str | None = None
     _note: str = ""
     _location: tuple[float, float]
+    _platform = False  # a platform was typed: say which one a stop is
     _searched: str | None = None  # the query without a stop nearby: searching again keeps its location
     _places: list[dict[str, Any]]
     # results
@@ -478,6 +479,7 @@ class StopFlowMixin(_FlowBase):
             # from here on the field says what is at the pin, never the address that was there before
             self._query = await self._async_pin_text(self._location)
             self._pin_texts = frozenset((self._query,))
+        self._platform = split_platform(self._query)[1] is not None
         return await self.async_step_download()
 
     async def _async_pin_text(self, place: tuple[float, float]) -> str:
@@ -773,6 +775,8 @@ class StopFlowMixin(_FlowBase):
                 text += f" → {c['destination']}"
             if (compass or not c.get("destination")) and (side := self._side(c.get("bearing"), arrow=True)):
                 text += f" · {side}"
+            if c["side"] and self._platform:
+                text += f" · {self._t('flow_platform', platform=c['side'])}"
             if c.get("usual"):  # from the timetable, per type of transport
                 return f"{text} · {view.assigned(c['line_modes'], self._t)}"
             if c["lines"]:
@@ -786,7 +790,8 @@ class StopFlowMixin(_FlowBase):
         plain = [label(c, False) for c in self._candidates]
         out = {c["id"]: label(c, plain.count(p) > 1) for c, p in zip(self._candidates, plain, strict=True)}
         taken = list(out.values())
-        return {stop: f"{text} · NDOV {stop}" if taken.count(text) > 1 else text for stop, text in out.items()}
+        sides = {c["id"]: self._t("flow_platform", platform=c["side"]) if c["side"] else f"NDOV {c['id']}" for c in self._candidates}
+        return {stop: f"{text} · {sides[stop]}" if taken.count(text) > 1 else text for stop, text in out.items()}
 
     def _hidden(self) -> str:
         """The chosen stops that OVapi does not know, the nearest first; a row for those with the same name."""

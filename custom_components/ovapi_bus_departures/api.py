@@ -46,6 +46,7 @@ from .parser import (
     clean_town,
     dedupe_departures,
     describe_tpc,
+    distance_m,
     line_options,
     main_destination,
     parse_passes,
@@ -59,6 +60,7 @@ _LOGGER = logging.getLogger(__name__)
 
 Progress = Callable[[float], None]
 ADDRESS_MAX_M = 250  # an address further from the home location than this is not 'my address'
+TOWN_MAX_M = 5000  # an address further than this from every stop in the typed town is not in that town
 USUAL_LINES_TIMEOUT = 180  # seconds a search waits for the timetables
 HEADERS = {"User-Agent": USER_AGENT}  # OVapi asks for a User-Agent
 
@@ -408,6 +410,8 @@ class DutchBusApi:
 
         ``type`` is ``woonplaats`` (town centre), ``weg`` (point on the street), ``adres`` or ``postcode``.
         ``text`` is the input, or the corrected spelling when the input had typos and a better match was found.
+        PDOK always answers with something, also when only one word looks like it: a place that is not near the town
+        in the text is no answer.
         """
         text = " ".join(text.split())
         docs = await self._pdok_free(text)
@@ -415,6 +419,12 @@ class DutchBusApi:
         if best is not None and covers(text, best):
             return _located(best, text)
         # Not (fully) recognised: try fuzzy matching and the PDOK spell checker; keep the best candidate
+        town = await self._async_town_points(text)
+
+        def in_town(doc: dict[str, Any]) -> bool:
+            here = _located(doc, "")[:2]
+            return not town or any(distance_m(*here, *point) <= TOWN_MAX_M for point in town)
+
         candidates: list[tuple[dict[str, Any], str]] = [(d, text) for d in docs]
         attempts = [" ".join(f"{w}~1" if len(w) >= 4 and w.isalpha() else w for w in text.split())]
         try:
@@ -428,12 +438,26 @@ class DutchBusApi:
                 candidates += [(d, query) for d in await self._pdok_free(query)]
             except (ClientError, TimeoutError, ValueError) as err:  # a fuzzy query may be refused; the rest still works
                 _LOGGER.debug("A PDOK query failed: %s", type(err).__name__)
+        candidates = [(doc, query) for doc, query in candidates if in_town(doc)]
         if not candidates:
             raise AddressNotFound(text)
+        if best is not None and not in_town(best):
+            best = None
         doc, query = max(candidates, key=lambda c: (similarity(text, c[0]), c[1] == text))
         if doc is best or (best is not None and similarity(text, doc) <= similarity(text, best) + 0.05):
             return _located(best or doc, text)
         return _located(doc, canonical_text(doc))
+
+    async def _async_town_points(self, text: str) -> list[tuple[float, float]]:
+        """Where the town(s) in a typed text are, according to the stop file."""
+        def find() -> list[tuple[float, float]]:
+            try:
+                index = json.loads(self.index_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return []
+            return chb.town_points(index, text)
+
+        return await self.hass.async_add_executor_job(find)
 
     # ------------------------------------------------------------------ OVapi
     async def _async_ovapi_ssl(self) -> ssl.SSLContext:

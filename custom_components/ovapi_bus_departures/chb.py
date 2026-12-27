@@ -39,6 +39,8 @@ _PSA_LINK = re.compile(r'href="([^"]*?PassengerStopAssignmentExportCHB_(\d{4}-\d
 # Skip quays that are no longer in use
 _INACTIVE = {"plan", "expired", "unavailable", "outofuse", "deleted"}
 
+_PLATFORM = re.compile(r"[a-z]\d{0,2}|\d{1,2}")  # 'C', 'C8', '12'
+
 Progress = Callable[[float], None]
 
 # rijrichting (graden, 0 = noord) -> (pijl, sleutel van de vertaalde windrichting)
@@ -339,6 +341,31 @@ def _plain(text: str) -> list[str]:
     return "".join(c if c.isalnum() else " " for c in folded if not unicodedata.combining(c)).split()
 
 
+def _names_it(word: str, name: list[str], query: list[str]) -> bool:
+    """Does a typed word name this stop? 'Centraal (Station)' is often called 'CS' in the stop file, and the other way round."""
+    if any(n.startswith(word) for n in name):
+        return True
+    if word == "cs":
+        return "centraal" in name and ("station" in name or name[-1] == "centraal")
+    return "cs" in name and (word == "centraal" or (word == "station" and "centraal" in query))
+
+
+def split_platform(query: str) -> tuple[list[str], str | None]:
+    """The words without the platform, and its code: 'Dorp CS perron C8' -> (['dorp', 'cs'], 'c8'); None: not asked for."""
+    words = _plain(query)
+    for n, word in enumerate(words):
+        if word in ("perron", "platform"):
+            has_code = n + 1 < len(words) and _PLATFORM.fullmatch(words[n + 1])
+            return words[:n] + words[n + (2 if has_code else 1) :], words[n + 1] if has_code else ""
+    return words, None
+
+
+def _on_platform(side: str, code: str) -> bool:
+    """'C' also means C1, C2 and so on; 'C8' is just that one."""
+    own = "".join(_plain(side))
+    return own == code or (code.isalpha() and own.startswith(code) and own[len(code) :].isdigit())
+
+
 def find_stops(
     index: dict[str, Any], query: str, lat: float, lon: float, modes: Iterable[str] = ("bus",), limit: int = 25
 ) -> list[dict[str, Any]]:
@@ -348,23 +375,38 @@ def find_stops(
     exactly that come first, then the nearest to (lat, lon). With the town in the query ('neude utrecht') an exact
     name is the answer and the rest is left out. A query that is just a town gives nothing, unless a stop is
     called that: a town is a place to search in, not a stop.
+
+    A platform ('utrecht centraal perron c') is no part of the name. It points out the quay; when no stop has it, the
+    stops without looking at the platform are still better than nothing.
     """
-    words = _plain(query)
+    wanted = set(modes) or {"bus"}
+    found = _find_named(index, _plain(query), lat, lon, wanted)
+    if not found:
+        words, platform = split_platform(query)
+        if platform:
+            found = _find_named(index, words, lat, lon, wanted, platform)
+        if not found and platform is not None:
+            found = _find_named(index, words, lat, lon, wanted)
+    return found[:limit]
+
+
+def _find_named(
+    index: dict[str, Any], words: list[str], lat: float, lon: float, wanted: set[str], platform: str = ""
+) -> list[dict[str, Any]]:
     if not words:
         return []
-    wanted = set(modes) or {"bus"}
     groups: dict[tuple[str, str], dict[str, Any]] = {}
     split: dict[str, list[str]] = {}  # names and towns repeat a lot
     is_town = with_town = False
     for row in index["quays"]:
-        _quay, _place, name, town, _side, qlat, qlon = row[:7]
+        _quay, _place, name, town, side, qlat, qlon = row[:7]
         town_words = split.setdefault(town, _plain(town))
         is_town = is_town or town_words == words
         kinds = (row[8] if len(row) > 8 else "bus").split(",")
-        if not wanted & set(kinds):
+        if not wanted & set(kinds) or (platform and not _on_platform(side, platform)):
             continue
         name_words = split.setdefault(name, _plain(name))
-        in_name = [w for w in words if any(n.startswith(w) for n in name_words)]
+        in_name = [w for w in words if _names_it(w, name_words, words)]
         if not in_name or not all(w in in_name or any(t.startswith(w) for t in town_words) for w in words):
             continue
         group = groups.setdefault(
@@ -383,7 +425,22 @@ def find_stops(
         group["lat"], group["lon"] = min(points, key=lambda p: distance_m(lat, lon, *p))
         group["distance_m"] = round(distance_m(lat, lon, group["lat"], group["lon"]))
     found.sort(key=lambda g: (not g["exact"], g["distance_m"], g["name"], g["town"]))
-    return found[:limit]
+    return found
+
+
+def town_points(index: dict[str, Any], query: str) -> list[tuple[float, float]]:
+    """The positions of the stops in the town(s) named in ``query``; empty when it names no town with a stop."""
+    words = f" {' '.join(_plain(query))} "
+    named: dict[str, bool] = {}
+    points = []
+    for row in index["quays"]:
+        town = row[3]
+        if town not in named:
+            plain = " ".join(_plain(town))
+            named[town] = bool(plain) and f" {plain} " in words
+        if named[town]:
+            points.append((row[5], row[6]))
+    return points
 
 
 def find_quays(
