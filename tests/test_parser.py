@@ -8,8 +8,6 @@ from custom_components.ovapi_bus_departures.parser import (
     describe_tpc,
     line_options,
     main_destination,
-    merged_lines,
-    merged_summary,
     parse_codes,
     parse_coordinates,
     parse_lines,
@@ -111,21 +109,13 @@ def _dep(line, dest, tijd, exp):
     return {"line": line, "destination": dest, "time": tijd, "exp": exp}
 
 
-def test_merged_summary_and_main_destination():
+def test_main_destination():
     view = [_dep("74", "A", "14:05", 1), _dep("73", "B", "14:07", 2), _dep("74", "C", "14:10", 3), _dep("74", "C", "14:20", 4)]
-    assert merged_summary(view) == "74 → A / C 14:05, 73 → B 14:07"
     assert main_destination(view) == "C"
     assert main_destination([]) == ""
 
 
-def test_merged_lines_and_sorted_lines():
-    view = [_dep("34", "Voorbeeldstad Centrum", "09:03", 1), _dep("74", "Noordstad-Voorbeeldstad", "09:03", 2),
-            _dep("34", "Zuidstad", "09:10", 3), _dep("58", "Noordstad-Voorbeeldstad", "09:04", 4)]
-    assert merged_lines(view) == [
-        {"line": "34", "destinations": ["Voorbeeldstad Centrum", "Zuidstad"], "time": "09:03"},
-        {"line": "74", "destinations": ["Noordstad-Voorbeeldstad"], "time": "09:03"},
-        {"line": "58", "destinations": ["Noordstad-Voorbeeldstad"], "time": "09:04"},
-    ]
+def test_sorted_lines():
     assert sorted_lines(["350", "73", "34", "N74", "73", "9"]) == ["9", "34", "73", "350", "N74"]
 
 

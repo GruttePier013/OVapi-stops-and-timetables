@@ -22,7 +22,6 @@ from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, Home
 from homeassistant.util import dt as dt_util
 
 from .activity import activity_sensor, current_activity
-from .api import distance_m
 from .const import (
     APPROACH_HOLD_MIN,
     APPROACH_MAX_ACCURACY_M,
@@ -37,6 +36,7 @@ from .const import (
     ZONE_LEAVE_MARGIN_M,
 )
 from .coordinator import StopCoordinator
+from .parser import distance_m
 
 _LOGGER = logging.getLogger(__name__)
 

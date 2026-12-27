@@ -88,7 +88,8 @@ looks for all four; under *More options* you can leave types out. Trolleybuses a
 - **Live status depends on the operator.** The integration shows what OVapi receives. A departure without a
   driving vehicle is a timetable time only (`live: false`); the bus may not run.
 - **Stop file:** the search uses the national stop file of [NDOV Loket](https://data.ndovloket.nl/haltes/)
-  (downloaded once, about 13 MB). A stop that OVapi does not know cannot be chosen; the search lists it under *Not shown*.
+  (downloaded once, about 13 MB). Searching itself does not use OVapi; only the stops
+  you choose are checked there. A stop that OVapi does not know cannot be added; it then moves to *Not shown*.
 - **Usual lines:** when nothing departs, the lines that normally stop there come from the timetables of the
   [operators at NDOV Loket](https://data.ndovloket.nl/netex/), usually 0.4–5 MB per file (Arriva: 13 MB). Only the
   operators of your stops are downloaded; a new timetable is looked for once a month, on the day an announced
@@ -173,8 +174,9 @@ While you add a stop, a progress line shows where you are: *Setup → Stop → S
    distance.
    No lines in the timetable and no live departures? Then you get a warning that the stop seems not in use, with the
    choice to search for another one, continue without it or add it anyway.
-   Every type of transport has its own colour. A filled line has live times now, a line with only a frame comes from the
-   timetable; *Legend* tells so too. Stops without departure times at OVapi are listed at the bottom, under *Not shown*.
+   Every type of transport has its own colour. The lines come from the timetable, so the first search in a new area takes
+   longer. OVapi is only asked about the stops you choose, in one request. Does it not know a stop? Then you can choose
+   another one, and that stop moves to *Not shown* at the bottom.
 5. **What do you use this stop for?** One choice sets all its refresh settings:
 
    | Use | Refreshes |
@@ -559,7 +561,7 @@ automations and the `get_departures` action keep working: they use the current s
 | Nothing refreshes when you arrive by bike or bus | The activity of the phone still says cycling or in a vehicle. Let the companion app update its sensors faster, or change *Do not refresh during* under *Configure → Settings*. |
 | *Refresh data* as state | The data is out of date and there is no timetable for this stop (yet). Press *Refresh*. |
 | Refresh button does nothing | An OVapi rate limit may be active (see *Repairs*); it ends by itself, after at most 30 minutes. |
-| Stop search finds stops but none with live data | OVapi may be rate limiting or down. Try again later. |
+| The stop search works, but choosing a stop gives an error | OVapi may be rate limiting or down. Try again later. |
 | A stop is not on the map | Check on the device of the stop that the entity with the name of the stop is enabled. |
 | A train station has no departures | Trains are not supported yet: OVapi has no realtime data for them. |
 | Stop paused | See *Repairs*. The stop tries again at 06:00, 12:00 and 18:00; press *Refresh* to do it now. |
@@ -646,8 +648,8 @@ SECURITY.md                               how to report a security problem
 ## Privacy and security
 
 - **No telemetry.** The integration contacts only three services:
-  - **OVapi** (`v0.ovapi.nl`) for departures. It receives the TPC codes of the stops you follow, and during
-    a stop search the codes of the stops around the pin. Your location and the positions of your tracked
+  - **OVapi** (`v0.ovapi.nl`) for departures. It receives the TPC codes of the stops you follow, and while
+    you add stops the codes of the stops you choose, not of the other stops around the pin. Your location and the positions of your tracked
     persons are never sent; zones and distances are calculated inside Home Assistant. The messages come from
     `gtfs.ovapi.nl` (http, it has no https): a file for the whole country, so your stops are not sent.
   - **NDOV Loket** (`data.ndovloket.nl`) to download the stop file, the first time and when it is old, and

@@ -124,8 +124,9 @@ Tijdens het toevoegen laat een lijn bovenaan zien waar je bent: *Setup → Halte
    afstand, die je zelf kunt aanpassen.
    Geen lijnen in de dienstregeling én geen actuele vertrektijden? Dan krijg je een waarschuwing dat de halte niet in
    gebruik lijkt, met de keuze om een andere te zoeken, zonder deze halte verder te gaan of hem toch toe te voegen.
-   Elk soort vervoer heeft een eigen kleur. Een gevulde lijn heeft nu actuele tijden, een lijn met alleen een rand staat in de
-   dienstregeling; dat staat ook onder *Legenda*. Haltes waarvoor OVapi geen vertrektijden geeft, staan onderaan bij *Niet getoond*.
+   Elk soort vervoer heeft een eigen kleur. De lijnen komen uit de dienstregeling; de eerste keer zoeken in een nieuw gebied
+   duurt daardoor langer. OVapi wordt alleen gevraagd naar de haltes die je kiest, in één verzoek. Kent OVapi een halte niet?
+   Dan kun je een andere kiezen en staat die halte onderaan bij *Niet getoond*.
 5. **Waarvoor gebruik je deze halte?** Eén keuze zet alle instellingen voor het vernieuwen goed:
 
    | Gebruik | Vernieuwt |
@@ -530,7 +531,7 @@ niet de geschiedenis.
 | Er wordt niets ververst | De vernieuwingsfrequentie staat standaard op *Nooit*: zo'n halte wacht ook na een herstart. Gebruik de knop, een schema, of *Vernieuwen in zone* met een gekozen persoon. |
 | Status *Refresh data* | De gegevens zijn verouderd en er is (nog) geen dienstregeling voor deze halte. Druk op *Vernieuwen*. |
 | Vernieuwen-knop doet niets | Misschien begrenst OVapi even (zie *Reparaties*); dat stopt vanzelf, na hoogstens 30 minuten. |
-| Zoeken vindt haltes, maar geen enkele met live gegevens | OVapi begrenst misschien of is onbereikbaar. Probeer het later opnieuw. |
+| Zoeken werkt, maar na het kiezen van een halte komt er een foutmelding | OVapi begrenst misschien of is onbereikbaar. Probeer het later opnieuw. |
 | Een halte staat niet op de kaart | Kijk op het apparaat van de halte of de entiteit met de naam van de halte is ingeschakeld. |
 | Treinstation zonder vertrektijden | Treinen worden nog niet ondersteund: OVapi heeft er geen realtime gegevens van. |
 | Halte gepauzeerd | Zie *Reparaties*. De halte probeert het om 06:00, 12:00 en 18:00 uur opnieuw; met *Vernieuwen* kan het meteen. |
@@ -550,7 +551,7 @@ logger:
 
 - **Geen telemetrie.** De integratie praat alleen met drie diensten:
   - **OVapi** (`v0.ovapi.nl`) voor de vertrektijden. OVapi krijgt de TPC-codes van de haltes die je volgt, en
-    tijdens het zoeken de codes van de haltes rond de pin. Je eigen locatie en die van gevolgde personen
+    bij het toevoegen de codes van de haltes die je kiest, niet die van de andere haltes rond de pin. Je eigen locatie en die van gevolgde personen
     worden nooit verstuurd; zones en afstanden worden in Home Assistant zelf berekend. De meldingen komen van
     `gtfs.ovapi.nl` (http, https is er niet): een bestand voor heel Nederland, dus je haltes worden niet verstuurd.
   - **NDOV Loket** (`data.ndovloket.nl`) om het haltebestand te downloaden, de eerste keer en als het oud is,

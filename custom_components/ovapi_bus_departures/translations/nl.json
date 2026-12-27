@@ -26,6 +26,9 @@
       "find": {
         "title": "Haltes zoeken"
       },
+      "check": {
+        "title": "Actuele vertrektijden ophalen"
+      },
       "search": {
         "title": "Halte toevoegen",
         "description": "{stepper}\n\n{intro}",
@@ -249,13 +252,15 @@
       "invalid_tpc": "Dit is geen geldige TPC-code. Je kunt maximaal 20 codes invullen.",
       "already_added": "Deze halte heb je al toegevoegd.",
       "no_selection": "Kies minstens één halte.",
+      "stop_unknown": "OVapi heeft geen vertrektijden voor {unknown}. Kies een andere halte.",
       "nothing_selected": "Vink aan welke haltes je wilt verwijderen.",
       "one_stop": "Je hebt in meerdere plaatsen een halte gekozen. Kies er één.",
       "choose_stop": "Kies een halte."
     },
     "progress": {
       "download": "Dit bestand bevat alle vertrekpunten\nen haltes in Nederland:\nbus, tram, metro en veerboot.",
-      "find": "De haltes in de buurt worden live gecontroleerd."
+      "find": "Haltes in de buurt zoeken, met hun lijnen\nuit de dienstregeling. De eerste keer in een\nnieuw gebied duurt dit langer.",
+      "check": "OVapi wordt alleen gevraagd naar de haltes die je hebt gekozen."
     },
     "abort": {
       "already_configured": "Er is al een configuratie. Voeg haltes toe via Configureren.",
@@ -442,6 +447,9 @@
       },
       "find": {
         "title": "Haltes zoeken"
+      },
+      "check": {
+        "title": "Actuele vertrektijden ophalen"
       },
       "search": {
         "title": "Halte toevoegen",
@@ -661,13 +669,15 @@
       "invalid_tpc": "Dit is geen geldige TPC-code. Je kunt maximaal 20 codes invullen.",
       "already_added": "Deze halte heb je al toegevoegd.",
       "no_selection": "Kies minstens één halte.",
+      "stop_unknown": "OVapi heeft geen vertrektijden voor {unknown}. Kies een andere halte.",
       "nothing_selected": "Vink aan welke haltes je wilt verwijderen.",
       "one_stop": "Je hebt in meerdere plaatsen een halte gekozen. Kies er één.",
       "choose_stop": "Kies een halte."
     },
     "progress": {
       "download": "Dit bestand bevat alle vertrekpunten\nen haltes in Nederland:\nbus, tram, metro en veerboot.",
-      "find": "De haltes in de buurt worden live gecontroleerd."
+      "find": "Haltes in de buurt zoeken, met hun lijnen\nuit de dienstregeling. De eerste keer in een\nnieuw gebied duurt dit langer.",
+      "check": "OVapi wordt alleen gevraagd naar de haltes die je hebt gekozen."
     },
     "abort": {
       "no_stops_configured": "Er zijn nog geen haltes ingesteld.",
@@ -1032,6 +1042,9 @@
     "flow_no_departures": {
       "message": "nu geen vertrektijden"
     },
+    "flow_lines_later": {
+      "message": "lijnen volgen na je keuze"
+    },
     "flow_all_lines": {
       "message": "alle lijnen"
     },
@@ -1238,9 +1251,6 @@
     },
     "flow_hidden_unknown": {
       "message": "OVapi geeft voor deze haltes geen actuele vertrektijden. Ze zijn daarom niet te kiezen."
-    },
-    "flow_hidden_failed": {
-      "message": "Deze haltes konden niet worden gecontroleerd, omdat OVapi niet antwoordde. Zoek later opnieuw."
     },
     "flow_unused": {
       "message": "⚠️ lijkt niet in gebruik"

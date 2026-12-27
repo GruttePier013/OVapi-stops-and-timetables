@@ -261,7 +261,8 @@ class StopFlowMixin(_FlowBase):
     _places: list[dict[str, Any]]
     # results
     _candidates: list[dict[str, Any]]
-    _skipped: Sequence[dict[str, Any]] = ()  # stops nearby that cannot be followed
+    _skipped: Sequence[dict[str, Any]] = ()  # chosen before, but OVapi does not know them
+    _unknown: Sequence[dict[str, Any]] = ()  # the same, in the last check
     _total: int = 0
     _picked: list[str]
     # the stops being set up, or the one being edited
@@ -584,6 +585,7 @@ class StopFlowMixin(_FlowBase):
             query=_md(self._query or ""),
             radius=str(self._radius),
             ndov_days=str(info["file_age_days"]) if info else "?",
+            unknown=self._unknown_names(),
         )
 
     async def _async_search_again(self, error: str):
@@ -636,26 +638,27 @@ class StopFlowMixin(_FlowBase):
         codes = parse_codes(query)
         if not codes or len(codes) > MAX_TPC_CODES:
             return await self._async_search_again("invalid_tpc")
-        infos = await get_api(self.hass).async_validate_tpcs(codes)
-        if any(infos[c] is None for c in codes):
-            return await self._async_search_again("tpc_not_found")
         if self._is_added(codes):
             return await self._async_search_again("already_added")
-        known = [info for c in codes if (info := infos[c]) is not None]
-        placed = [i for i in known if i["lat"] is not None]
         candidate: dict[str, Any] = {
+            "id": codes[0],
             "tpc": codes[0],
             "tpc_codes": codes,
             "quay": None,
-            "name": known[0].get("name") or self._t("flow_stop_at", stop=codes[0]),
-            "town": known[0].get("town") or "",
+            "name": "",  # OVapi knows the name and the position
+            "town": "",
+            "side": "",
             "bearing": None,
             "destination": "",
             "lines": {},
             "line_modes": {},
+            "planned": {},
             "mode": "bus",
-            "lat": sum(i["lat"] for i in placed) / len(placed) if placed else None,
-            "lon": sum(i["lon"] for i in placed) / len(placed) if placed else None,
+            "usual": False,
+            "in_use": None,
+            "checked": False,
+            "lat": None,
+            "lon": None,
         }
         self._candidates, self._picked = [candidate], [codes[0]]
         self._typed = True
@@ -684,10 +687,8 @@ class StopFlowMixin(_FlowBase):
         )
 
     async def async_step_find(self, user_input: dict[str, Any] | None = None):
-        if self._typed:  # the stop is known already, only not if anything stops there
-            return await self._async_phase(
-                "find", self._async_check_typed, lambda: "not_in_use" if self._unused() else "refresh", "search_failed"
-            )
+        if self._typed:  # the stop is known already: only its lines, and then ask OVapi about it
+            return await self._async_phase("find", self._async_prepare_typed, "check", "search_failed")
         return await self._async_phase(
             "find",
             self._async_prepare,
@@ -695,12 +696,44 @@ class StopFlowMixin(_FlowBase):
             "search_failed",
         )
 
-    async def _async_check_typed(self) -> None:
-        stop = self._candidates[0]
-        stop["in_use"] = await get_api(self.hass).async_check_in_use(
-            stop["tpc_codes"], dt_util.DEFAULT_TIME_ZONE, self._set_progress
+    async def _async_prepare_typed(self) -> None:
+        await get_api(self.hass).async_add_usual_lines(self._candidates, self._set_progress)
+
+    async def async_step_check(self, user_input: dict[str, Any] | None = None):
+        """Only now ask OVapi, and only about the chosen stops: searching itself does without."""
+        return await self._async_phase("check", self._async_check, self._after_check, "check_failed")
+
+    async def _async_check(self) -> None:
+        chosen = [c for c in self._candidates if c["id"] in self._picked]
+        self._unknown = await get_api(self.hass).async_check_stops(
+            chosen, dt_util.DEFAULT_TIME_ZONE, dt_util.now(), self._set_progress
         )
-        self._set_progress(1.0)
+
+    def _after_check(self) -> str:
+        if self._unknown:
+            return "unknown_stop"
+        return "not_in_use" if self._unused() else "refresh"
+
+    async def async_step_unknown_stop(self, user_input: dict[str, Any] | None = None):
+        """OVapi has no departure times for a chosen stop: it moves to the stops that cannot be chosen."""
+        if self._typed:
+            return await self._async_search_again("tpc_not_found")
+        gone = {c["id"] for c in self._unknown}
+        self._skipped = [*self._skipped, *self._unknown]
+        self._candidates = [c for c in self._candidates if c["id"] not in gone]
+        self._picked = [stop for stop in self._picked if stop not in gone]
+        self._total -= len(gone)
+        self._error = "stop_unknown"
+        return await (self.async_step_select_stop() if self._candidates else self._async_show_search())
+
+    def _unknown_names(self) -> str:
+        return _md(", ".join(dict.fromkeys(c["name"] for c in self._unknown)))
+
+    async def async_step_check_failed(self, user_input: dict[str, Any] | None = None):
+        if self._typed:
+            return await self._async_search_again("cannot_connect")
+        self._error = "cannot_connect"
+        return await self.async_step_select_stop()
 
     async def async_step_nothing_found(self, user_input: dict[str, Any] | None = None):
         self._searched = self._query
@@ -714,17 +747,17 @@ class StopFlowMixin(_FlowBase):
         return any(stop_key(s) == codes[0] or set(codes) & set(s["tpc_codes"]) for s in self._existing())
 
     async def _async_prepare(self) -> None:
-        """Find the stops in the zone and check them live against OVapi."""
+        """Find the stops in the zone with their lines, from the stop file and the timetable (not from OVapi)."""
         api = get_api(self.hass)
-        found, self._skipped = await api.async_candidates(
-            *self._location, self._radius, dt_util.DEFAULT_TIME_ZONE, dt_util.now(),
-            scaled(self._set_progress, 0.0, 0.5), self._modes
-        )
-        found = [c for c in found if not self._is_added(c["tpc_codes"])]
+        found = await api.async_candidates(*self._location, self._radius, self._modes)
+        self._skipped = []
+        # asked for before someone went back: not again (a typed code can be more than the stop with that number)
+        asked = {c["id"]: c for c in getattr(self, "_candidates", []) if c["checked"] and c["quay"]}
+        found = [asked.get(c["id"], c) for c in found if not self._is_added(c["tpc_codes"])]
+        await api.async_add_usual_lines([c for c in found if not c["checked"]], self._set_progress)
+        found.sort(key=lambda c: c["in_use"] is False)  # the nearest first, but not where nothing stops
         self._total = len(found)
         self._candidates = found[:PREVIEW_MAX_STOPS]
-        # nothing departs now (at night): the timetable tells which lines stop there
-        await api.async_add_usual_lines(self._candidates, scaled(self._set_progress, 0.5, 1.0))
         self._set_progress(1.0)
 
     # ------------------------------------------------------------ results
@@ -744,50 +777,49 @@ class StopFlowMixin(_FlowBase):
                 icons = " ".join(view.line_label(x, c["line_modes"].get(x) or c["mode"]) for x in c["lines"])
                 planned = view.assigned(c.get("planned") or {}, self._t)
                 return f"{text} · {self._t('flow_line')} {icons}" + (f" · {planned}" if planned else "")
-            return f"{text} · {self._t('flow_unused' if c.get('in_use') is False else 'flow_no_departures')}"
+            if c["in_use"] is False:
+                return f"{text} · {self._t('flow_unused')}"
+            return f"{text} · {self._t('flow_no_departures' if c['checked'] else 'flow_lines_later')}"
 
         plain = [label(c, False) for c in self._candidates]
-        out = {c["tpc"]: label(c, plain.count(p) > 1) for c, p in zip(self._candidates, plain, strict=True)}
+        out = {c["id"]: label(c, plain.count(p) > 1) for c, p in zip(self._candidates, plain, strict=True)}
         taken = list(out.values())
-        return {tpc: f"{text} · TPC {tpc}" if taken.count(text) > 1 else text for tpc, text in out.items()}
+        return {stop: f"{text} · NDOV {stop}" if taken.count(text) > 1 else text for stop, text in out.items()}
 
     def _hidden(self) -> str:
-        """The stops nearby that are not in the list, the nearest first; a row for those with the same name."""
+        """The chosen stops that OVapi does not know, the nearest first; a row for those with the same name."""
         towns = {c["town"] for c in self._skipped if c["town"]}
-        text = []
-        for failed, key in ((False, "flow_hidden_unknown"), (True, "flow_hidden_failed")):
-            same: dict[tuple[str, str], list[dict[str, Any]]] = {}
-            for c in sorted(self._skipped, key=lambda c: c["distance_m"]):
-                if c["failed"] is failed:
-                    name = c["name"] + (f" ({c['town']})" if len(towns) > 1 and c["town"] else "")
-                    same.setdefault((c["mode"], name), []).append(c)
-            if same:
-                text.append(self._t(key))
-            for (mode, name), stops in same.items():
-                parts = [name, f"{round(stops[0]['distance_m'])} m"]
-                if len(stops) > 1:
-                    parts[0] += f" ({self._count(len(stops))})"
-                elif side := self._side(stops[0]["bearing"], arrow=True):
-                    parts.insert(1, side)
-                text.append(f"{view.MODE_ICONS.get(mode, view.MODE_ICONS['bus'])} {' · '.join(parts)}")
+        same: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        for c in sorted(self._skipped, key=lambda c: c["distance_m"]):
+            name = c["name"] + (f" ({c['town']})" if len(towns) > 1 and c["town"] else "")
+            same.setdefault((c["mode"], name), []).append(c)
+        text = [self._t("flow_hidden_unknown")]
+        for (mode, name), stops in same.items():
+            parts = [name, f"{round(stops[0]['distance_m'])} m"]
+            if len(stops) > 1:
+                parts[0] += f" ({self._count(len(stops))})"
+            elif side := self._side(stops[0]["bearing"], arrow=True):
+                parts.insert(1, side)
+            text.append(f"{view.MODE_ICONS.get(mode, view.MODE_ICONS['bus'])} {' · '.join(parts)}")
         return "\n".join(text)
 
     async def async_step_select_stop(self, user_input: dict[str, Any] | None = None):
-        errors: dict[str, str] = {}
+        error, self._error = self._error, None
+        errors = {"base": error} if error else {}
         await self._async_load_texts()
         if user_input is not None:
-            known = {c["tpc"] for c in self._candidates}
-            self._picked = [tpc for tpc in user_input.get(CONF_STOPS, []) if tpc in known]
+            known = {c["id"] for c in self._candidates}
+            self._picked = [stop for stop in user_input.get(CONF_STOPS, []) if stop in known]
             if self._picked:
-                return await (self.async_step_not_in_use() if self._unused() else self.async_step_refresh())
+                return await self.async_step_check()
             errors["base"] = "no_selection"
         labels = self._labels()
-        ticked = [tpc for tpc in getattr(self, "_picked", []) if tpc in labels]
+        ticked = [stop for stop in getattr(self, "_picked", []) if stop in labels]
         if len(labels) == 1:
             ticked = list(labels)
         fields: dict[Any, Any] = {
             vol.Optional(CONF_STOPS, default=ticked): _select(
-                [{"value": tpc, "label": text} for tpc, text in labels.items()], multiple=True
+                [{"value": stop, "label": text} for stop, text in labels.items()], multiple=True
             )
         }
         notices = ""
@@ -805,12 +837,13 @@ class StopFlowMixin(_FlowBase):
             notices=notices,
             hidden_count=str(len(self._skipped)),
             hidden=self._hidden(),
+            unknown=self._unknown_names(),
         )
 
     # ------------------------------------------------------------ a stop where nothing stops
     def _unused(self) -> list[dict[str, Any]]:
         """The chosen stops without departures now and without a line in the timetable."""
-        return [c for c in self._candidates if c["tpc"] in self._picked and c.get("in_use") is False]
+        return [c for c in self._candidates if c["id"] in self._picked and c["in_use"] is False]
 
     async def async_step_not_in_use(self, user_input: dict[str, Any] | None = None):
         """Warn before adding a stop that is clearly not served, and offer to look for another one."""
@@ -822,8 +855,8 @@ class StopFlowMixin(_FlowBase):
                 self._picked = []
                 return await self._async_show_search()
             if choice == SKIP_UNUSED:
-                dropped = {c["tpc"] for c in unused}
-                self._picked = [tpc for tpc in self._picked if tpc not in dropped]
+                dropped = {c["id"] for c in unused}
+                self._picked = [stop for stop in self._picked if stop not in dropped]
             return await self.async_step_refresh()
         one = len(unused) == 1
         names = [self._stop_name(c) for c in unused]
@@ -921,7 +954,7 @@ class StopFlowMixin(_FlowBase):
 
     def _chosen_stops(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """(the chosen stops, those in the home zone): there everyone at home would always be near the stop."""
-        chosen = [c for c in self._candidates if c["tpc"] in self._picked]
+        chosen = [c for c in self._candidates if c["id"] in self._picked]
         return chosen, [c for c in chosen if c["lat"] is not None and in_home_zone(self.hass, c["lat"], c["lon"])]
 
     async def _async_new_stops(self, *, zone_at_home: bool):
@@ -988,7 +1021,7 @@ class StopFlowMixin(_FlowBase):
         destination = c.get("destination") or ""
         name = self._stop_name(c)
         taken = {s["name"] for s in [*self._existing(), *getattr(self, "_new", [])]}
-        twins = [x for x in self._candidates if x["tpc"] in self._picked and self._stop_name(x) == name]
+        twins = [x for x in self._candidates if x["id"] in self._picked and self._stop_name(x) == name]
         if len(twins) > 1 or name in taken:  # same name in both directions: tell them apart by compass or code
             name = f"{name} ({self._side(c.get('bearing')) or c['tpc']})"
         stop: dict[str, Any] = {
@@ -998,7 +1031,7 @@ class StopFlowMixin(_FlowBase):
             "destinations": [],
             "stop_code": c.get("quay") or c["tpc"],
             CONF_ORIGIN: {
-                "name": c["name"],
+                "name": c["name"] or self._t("flow_stop_at", stop=c["tpc"]),
                 "town": c.get("town") or "",
                 "destination": destination,
                 "lines": {line: c["line_modes"].get(line) or c["mode"] for line in c["lines"]},

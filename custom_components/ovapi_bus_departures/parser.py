@@ -461,32 +461,6 @@ def parse_coordinates(text: str | None) -> tuple[float, float] | None:
     return None
 
 
-def merged_lines(view: list[dict[str, Any]], max_lines: int = 6, max_destinations: int = 3) -> list[dict[str, Any]]:
-    """Next bus per line (in departure order), with all destinations of that line merged.
-
-    ``[{"line": "34", "destinations": ["Voorbeeldstad Centrum", "Station Zuid"], "time": "09:03"}, ...]``:
-    a direction can have several final destinations (shorter routes); they belong to one device.
-    """
-    per_line: dict[str, dict[str, Any]] = {}
-    for d in view:
-        entry = per_line.setdefault(d["line"], {"line": d["line"], "destinations": [], "time": d["time"]})
-        if d["destination"] and d["destination"] not in entry["destinations"]:
-            entry["destinations"].append(d["destination"])
-    lines = list(per_line.values())[:max_lines]
-    for entry in lines:
-        entry["destinations"] = entry["destinations"][:max_destinations]
-    return lines
-
-
-def merged_summary(view: list[dict[str, Any]], max_lines: int = 3, max_destinations: int = 3) -> str:
-    """'74 → Noord / Voorbeeldstad Centrum 14:07, 73 → Voorbeeldstad 14:20' (kort, voor één regel)."""
-    parts = []
-    for entry in merged_lines(view, max_lines, max_destinations):
-        dest = " / ".join(entry["destinations"])
-        parts.append(f"{entry['line']} → {dest} {entry['time']}" if dest else f"{entry['line']} {entry['time']}")
-    return ", ".join(parts)
-
-
 def sorted_lines(lines: Iterable[str]) -> list[str]:
     """Unieke lijnnummers, numeriek gesorteerd (34, 73, 350), daarna letters (N74)."""
     return sorted(set(lines), key=lambda x: (0, int(x), x) if _is_number(x) else (1, 0, x))

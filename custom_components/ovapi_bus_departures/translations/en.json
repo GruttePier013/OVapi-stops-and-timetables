@@ -26,6 +26,9 @@
       "find": {
         "title": "Searching stops"
       },
+      "check": {
+        "title": "Getting live departures"
+      },
       "search": {
         "title": "Add a stop",
         "description": "{stepper}\n\n{intro}",
@@ -249,13 +252,15 @@
       "invalid_tpc": "Not a valid TPC code (at most 20 codes).",
       "already_added": "You have already added this stop.",
       "no_selection": "Choose at least one stop.",
+      "stop_unknown": "OVapi has no departure times for {unknown}. Choose another stop.",
       "nothing_selected": "Tick the stops you want to remove.",
       "one_stop": "You chose a stop in more than one town. Choose one.",
       "choose_stop": "Choose a stop."
     },
     "progress": {
       "download": "This file indexes all departure locations\nand stops in the Netherlands:\nbus, tram, metro and ferry.",
-      "find": "Checking the stops nearby live."
+      "find": "Searching stops nearby, with their lines\nfrom the timetable. The first time in a\nnew area this takes longer.",
+      "check": "OVapi is only asked about the stops you chose."
     },
     "abort": {
       "already_configured": "Already configured. Add stops via Configure.",
@@ -442,6 +447,9 @@
       },
       "find": {
         "title": "Searching stops"
+      },
+      "check": {
+        "title": "Getting live departures"
       },
       "search": {
         "title": "Add a stop",
@@ -661,13 +669,15 @@
       "invalid_tpc": "Not a valid TPC code (at most 20 codes).",
       "already_added": "You have already added this stop.",
       "no_selection": "Choose at least one stop.",
+      "stop_unknown": "OVapi has no departure times for {unknown}. Choose another stop.",
       "nothing_selected": "Tick the stops you want to remove.",
       "one_stop": "You chose a stop in more than one town. Choose one.",
       "choose_stop": "Choose a stop."
     },
     "progress": {
       "download": "This file indexes all departure locations\nand stops in the Netherlands:\nbus, tram, metro and ferry.",
-      "find": "Checking the stops nearby live."
+      "find": "Searching stops nearby, with their lines\nfrom the timetable. The first time in a\nnew area this takes longer.",
+      "check": "OVapi is only asked about the stops you chose."
     },
     "abort": {
       "no_stops_configured": "There are no stops yet.",
@@ -1032,6 +1042,9 @@
     "flow_no_departures": {
       "message": "no departures now"
     },
+    "flow_lines_later": {
+      "message": "lines follow after your choice"
+    },
     "flow_all_lines": {
       "message": "all lines"
     },
@@ -1238,9 +1251,6 @@
     },
     "flow_hidden_unknown": {
       "message": "OVapi has no live departure times for these stops, so you cannot choose them."
-    },
-    "flow_hidden_failed": {
-      "message": "These stops could not be checked, because OVapi did not answer. Search again later."
     },
     "flow_unused": {
       "message": "⚠️ seems not in use"

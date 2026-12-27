@@ -1,11 +1,13 @@
 """The lines that normally serve a stop, from the timetables of the operators."""
 import gzip
 import json
+import re
 from datetime import date, datetime, timedelta
 
 import pytest
 from homeassistant.util import dt as dt_util
 
+from custom_components.ovapi_bus_departures import api as api_module
 from custom_components.ovapi_bus_departures import timetable, usual_lines
 
 from .chb_data import gz, links_xml, listing_html
@@ -271,26 +273,22 @@ async def test_lines_that_do_not_run_now_are_shown_next_to_the_live_ones(hass, r
     ndov()
     hass.config.language = "nl"
 
-    async def labels():
-        f = await install(hass)
-        await f.send(query=HOME, more=more())
-        return {o["value"]: o["label"] for o in f.fields()["stops"].config["options"]}
+    def label():
+        return next(o["label"] for o in f.fields()["stops"].config["options"] if o["value"] == MAIN)
 
-    assert "toegewezen" not in (await labels())[MAIN]  # nothing known, and not worth waiting for
-    await ready.usual.async_update([QUAY])
-    assert (await labels())[MAIN].endswith("· lijn 🚌\u00a034 🚌\u00a073 🚌\u00a074 · 🚋 toegewezen tramlijnen 8")
+    f = await install(hass)
+    await f.send(query=HOME, more=more())
+    assert label().endswith("→ Noordstad · 🚌 toegewezen buslijnen 74 · 🚋 toegewezen tramlijnen 8")  # the timetable
+    await f.send(stops=[MAIN])  # now OVapi is asked
+    f.r = await f.manager._progress[f.r["flow_id"]].async_step_select_stop()
+    assert label().endswith("· lijn 🚌\u00a034 🚌\u00a073 🚌\u00a074 · 🚋 toegewezen tramlijnen 8")
 
 
 async def test_search_edit_and_sensor_at_night(hass, ready, ndov, monkeypatch):  # noqa: F811
     ndov()
     hass.config.language = "nl"
 
-    async def silent(*args, **kwargs):  # no departures anywhere
-        found, skipped = await real(*args, **kwargs)
-        return [{**c, "lines": {}, "line_modes": {}, "destination": "", "preview": "", "departures": []} for c in found], skipped
-
-    real = ready.async_candidates
-    monkeypatch.setattr(ready, "async_candidates", silent)
+    monkeypatch.setattr(api_module, "parse_passes", lambda *args: [])  # no departures anywhere
     f = await install(hass)
     await f.send(query=HOME, more=more())
     labels = {o["value"]: o["label"] for o in f.fields()["stops"].config["options"]}
@@ -328,13 +326,7 @@ async def test_stops_you_already_have_get_their_lines(hass, ready, ndov, monkeyp
 @pytest.fixture
 def silent(ready, monkeypatch):  # noqa: F811
     """Nothing departs anywhere now."""
-    real = ready.async_candidates
-
-    async def candidates(*args, **kwargs):
-        found, skipped = await real(*args, **kwargs)
-        return [{**c, "lines": {}, "line_modes": {}, "destination": "", "preview": "", "departures": []} for c in found], skipped
-
-    monkeypatch.setattr(ready, "async_candidates", candidates)
+    monkeypatch.setattr(api_module, "parse_passes", lambda *args: [])
 
 
 def only_first_quay():
@@ -380,25 +372,21 @@ async def test_no_warning_when_the_timetable_could_not_be_read(hass, ready, sile
     f = await install(hass)
     await f.send(query=HOME, more=more())
     labels = {o["value"]: o["label"] for o in f.fields()["stops"].config["options"]}
-    assert labels[BACK].endswith("no departures now")
+    assert labels[BACK].endswith("lines follow after your choice")
     assert (await f.send(stops=[BACK]))["step_id"] == "refresh"
 
 
-async def test_a_typed_code_is_checked_too(hass, ready, ndov, monkeypatch):  # noqa: F811
+async def test_a_typed_code_is_checked_too(hass, ready, ndov, silent, aioclient_mock):  # noqa: F811
     ndov(content=only_first_quay())
-    live = {"answer": {}}
-
-    async def group(codes):
-        return {c: live["answer"] for c in codes}
-
-    monkeypatch.setattr(ready, "async_fetch_group", group)
     f = await install(hass)
     assert (await f.send(query=BACK, more=more()))["step_id"] == "not_in_use"
     await f.send(next="search_again")
     assert (await f.send(query=MAIN, more=more()))["step_id"] == "refresh"  # in the timetable
-    assert await ready.async_check_in_use([BACK], None) is False
-    live["answer"] = TimeoutError()
-    assert await ready.async_check_in_use([BACK], None) is None  # OVapi did not answer: no conclusion
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(re.compile(r"https://v0\.ovapi\.nl/tpc/.*"), status=503)
+    f = await install(hass)
+    await f.send(query=BACK, more=more())
+    assert f.r["step_id"] == "search" and f.r["errors"] == {"base": "cannot_connect"}  # no answer: no conclusion
 
 
 async def test_when_the_timetable_says_nothing_about_use(hass, ready, ndov):  # noqa: F811

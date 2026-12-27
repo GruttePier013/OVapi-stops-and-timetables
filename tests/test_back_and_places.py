@@ -121,7 +121,7 @@ def lookups(ready, monkeypatch):  # noqa: F811
 
     async def candidates(lat, lon, radius, *args):
         seen.append((lat, lon, radius))
-        return [], []
+        return []
 
     async def locate(text):
         if text == "Stil":

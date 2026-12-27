@@ -112,12 +112,19 @@ def _coord_by(hass, key):
     return hass.config_entries.async_entries(DOMAIN)[0].runtime_data.coordinators[key]
 
 
-async def test_validation_is_bundled_per_chunk(hass, aioclient_mock):
+async def test_chosen_stops_are_checked_in_one_request(hass, aioclient_mock):
     both = {**passes("99900421"), **passes("99900422")}
     aioclient_mock.get(URL.format("99900421,99900422"), json=both)
-    out = await get_api(hass).async_validate_tpcs(["99900421", "99900422"])
-    assert aioclient_mock.call_count == 1
-    assert out["99900421"] is not None and out["99900422"] is not None
+    stops = [
+        {"tpc_codes": [code], "quay": f"NL:Q:{code}", "name": "", "town": "", "lat": None, "lon": None,
+         "lines": {}, "line_modes": {}, "destination": "", "checked": False}
+        for code in ("99900421", "99900422")
+    ]
+    api = get_api(hass)
+    assert await api.async_check_stops(stops, dt_util.DEFAULT_TIME_ZONE, dt_util.now()) == []
+    assert aioclient_mock.call_count == 1 and all(list(s["lines"]) == ["34", "74"] and s["in_use"] for s in stops)
+    assert await api.async_check_stops(stops, dt_util.DEFAULT_TIME_ZONE, dt_util.now()) == []
+    assert aioclient_mock.call_count == 1  # what was asked for already is not asked for again
 
 
 async def test_attribute_only_person_changes_do_not_reevaluate(hass, aioclient_mock, monkeypatch):

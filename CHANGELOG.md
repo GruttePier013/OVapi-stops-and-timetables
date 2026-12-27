@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Small fixes to the device creation flow in Home Assistant.
+- Searching for stops no longer asks OVapi about every stop nearby, only about the stops you choose.
 
 ## [2.0.1]
 

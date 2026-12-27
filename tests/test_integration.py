@@ -437,19 +437,23 @@ def _mock_live(aioclient_mock):
 
 
 
-async def test_candidates_live_validation_and_other_side_of_street(hass, aioclient_mock, tmp_path):
+async def test_candidates_come_from_the_stop_file_and_only_chosen_stops_are_checked_live(hass, aioclient_mock, tmp_path):
     api = _isolate_cache(hass, tmp_path)
     (tmp_path / "c.gz").write_bytes(gz(chb_xml()))
     (tmp_path / "p.gz").write_bytes(gz(psa_xml()))
     chb.build_index(tmp_path / "c.gz", tmp_path / "p.gz", api.index_path)
     _mock_live(aioclient_mock)
-    found, skipped = await api.async_candidates(52.08, 4.25, 60, dt_util.DEFAULT_TIME_ZONE, dt_util.now())
-    # in de zone: 411 en 777 (geen live gegevens -> overgeslagen); de overkant (412) gaat mee
-    assert [c["quay"] for c in found] == ["NL:Q:99900411", "NL:Q:99900412"]
-    assert len(skipped) == 1 and skipped[0]["failed"] is False and skipped[0]["mode"] == "bus"
-    assert found[0]["tpc_codes"] == ["99900411", "99900451"] and set(found[0]["lines"]) == {"34", "73", "74"}
-    assert found[0]["destination"] == "Station Centraal" and found[1]["destination"] == "Noordstad"
-    assert found[1]["distance_m"] > 60 and found[0]["bearing"] == 225
+    found = await api.async_candidates(52.08, 4.25, 60)
+    # in de zone: 411 en 777; de overkant (412) gaat mee
+    assert {c["quay"] for c in found} == {"NL:Q:99900411", "NL:Q:99900412", "NL:Q:99900777"}
+    assert aioclient_mock.call_count == 0  # searching asks OVapi nothing
+    first, other, unknown = sorted(found, key=lambda c: c["quay"])
+    assert await api.async_check_stops([first, other], dt_util.DEFAULT_TIME_ZONE, dt_util.now()) == []
+    assert aioclient_mock.call_count == 1
+    assert first["tpc_codes"] == ["99900411", "99900451"] and set(first["lines"]) == {"34", "73", "74"}
+    assert first["destination"] == "Station Centraal" and other["destination"] == "Noordstad"
+    assert other["distance_m"] > 60 and first["bearing"] == 225
+    assert await api.async_check_stops([unknown], dt_util.DEFAULT_TIME_ZONE, dt_util.now()) == [unknown]
 
 
 async def test_download_and_unpack_report_real_progress(hass, aioclient_mock, tmp_path, monkeypatch):

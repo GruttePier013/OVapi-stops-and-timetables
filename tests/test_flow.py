@@ -152,12 +152,9 @@ async def test_first_installation_from_start_to_summary(hass, ready):
     await f.send(query=HOME, more=more())
     assert f.r["step_id"] == "select_stop"
     options = {o["value"]: o["label"] for o in f.fields()["stops"].config["options"]}
-    assert options[MAIN] == "Voorbeeldlaan → Station Centraal · lijn 🚌\u00a034 🚌\u00a073 🚌\u00a074"
-    assert options[OTHER] == "Voorbeeldlaan → Noordstad · lijn 🚌\u00a074" and f.default("stops") == []
-    shown = f.r["description_placeholders"]
-    assert shown["hidden_count"] == "2" and shown["notices"] == "" and f.fields()["hidden"].options["collapsed"] is True
-    rows = shown["hidden"].split("\n")
-    assert rows[0].startswith("OVapi geeft voor deze haltes geen") and rows[1:] and all(r.endswith(" m") for r in rows[1:])
+    # no timetable in this test: the lines are known after choosing, so OVapi is not asked about every stop
+    assert options[MAIN] == "Voorbeeldlaan · ZW ↙ · lijnen volgen na je keuze" and f.default("stops") == []
+    assert f.r["description_placeholders"]["notices"] == "" and "hidden" not in {str(k) for k in f.fields()}
     await f.send(stops=[])
     assert f.r["errors"] == {"base": "no_selection"}
 
@@ -366,7 +363,7 @@ async def test_nothing_nearby_offers_to_search_twice_as_far(hass, ready, monkeyp
 
     async def candidates(lat, lon, radius, *args):
         seen.append((lat, lon, radius))
-        return await real(lat, lon, radius, *args) if radius >= 1500 else ([], [])
+        return await real(lat, lon, radius, *args) if radius >= 1500 else []
 
     monkeypatch.setattr(ready, "async_candidates", candidates)
     f = await install(hass)
@@ -381,25 +378,68 @@ async def test_nothing_nearby_offers_to_search_twice_as_far(hass, ready, monkeyp
     assert seen[-1] == (52.0805, 4.2505, 1500) and f.r["step_id"] == "select_stop"
 
 
-async def test_stops_that_are_not_shown_are_explained(hass, ready, monkeypatch):
+def asked(aioclient_mock):
+    """The codes OVapi was asked about, per request."""
+    return [url.path.rsplit("/", 1)[-1].split(",") for _method, url, *_rest in aioclient_mock.mock_calls if "ovapi" in url.host]
+
+
+async def test_ovapi_is_only_asked_about_the_chosen_stops(hass, ready, aioclient_mock):
+    e = entry([])
+    await setup(hass, e)
+    f = Flow(hass, hass.config_entries.options)
+    await f.start(e.entry_id)
+    await f.send(query="", more=more())
+    assert len(f.fields()["stops"].config["options"]) > 3 and asked(aioclient_mock) == []
+    await f.send(stops=[OTHER])
+    assert f.r["step_id"] == "refresh" and asked(aioclient_mock) == [[OTHER]]
+    assert f.manager._progress[f.r["flow_id"]].go_back(flow_view.SEARCH)  # back to searching: the answer is still there
+    f.r = await f.manager.async_configure(f.r["flow_id"])
+    await f.send(query="", more=more())
+    options = {o["value"]: o["label"] for o in f.fields()["stops"].config["options"]}
+    assert options[OTHER] == "Voorbeeldlaan → Noordstad · line 🚌\u00a074"
+    await f.send(stops=[OTHER])
+    assert f.r["step_id"] == "refresh" and asked(aioclient_mock) == [[OTHER]]
+
+
+async def test_a_stop_that_ovapi_does_not_know_is_explained(hass, ready):
     hass.config.language = "nl"
-    real = ready.async_candidates
-
-    def stop(name, distance, **over):
-        return {"name": name, "town": "Dorp", "bearing": 0, "distance_m": distance, "mode": "bus", "failed": False, **over}
-
-    async def candidates(*args, **kwargs):
-        found, _ = await real(*args, **kwargs)
-        hidden = [stop("Kade", 90.4), stop("Plein", 210), stop("Plein", 120), stop("Kade", 60, mode="boat"), stop("Brug", 300, failed=True)]
-        return found, hidden
-
-    monkeypatch.setattr(ready, "async_candidates", candidates)
     f = await install(hass)
     await f.send(query="", more=more())
-    rows = f.r["description_placeholders"]["hidden"].split("\n")
-    assert rows[1:4] == ["⛴️ Kade · N ↑ · 60 m", "🚌 Kade · N ↑ · 90 m", "🚌 Plein (2 haltes) · 120 m"]
-    assert "niet worden gecontroleerd" in rows[4] and rows[5:] == ["🚌 Brug · N ↑ · 300 m"]
+    unknown = "99900777"
+    await f.send(stops=[OTHER, unknown])
+    assert f.r["step_id"] == "select_stop" and f.r["errors"] == {"base": "stop_unknown"}
+    shown = f.r["description_placeholders"]
+    assert shown["unknown"] == "Geen Data" and shown["hidden_count"] == "1" and f.default("stops") == [OTHER]
+    assert unknown not in {o["value"] for o in f.fields()["stops"].config["options"]}
+    rows = shown["hidden"].split("\n")
+    assert rows[0].startswith("OVapi geeft voor deze haltes geen") and re.fullmatch(r"🚌 Geen Data · \d+ m", rows[1])
     await f.send(stops=[OTHER], hidden={})  # what the screen sends along
+    assert f.r["step_id"] == "refresh"
+
+
+async def test_hidden_stops_with_the_same_name_are_one_row(hass, ready):
+    f = await install(hass)
+
+    def stop(name, distance, **over):
+        return {"name": name, "town": "Dorp", "bearing": 0, "distance_m": distance, "mode": "bus", **over}
+
+    flow = f.manager._progress[f.r["flow_id"]]
+    flow._skipped = [stop("Kade", 90.4), stop("Plein", 210), stop("Plein", 120), stop("Kade", 60, mode="boat")]
+    assert flow._hidden().split("\n")[1:] == ["⛴️ Kade · N ↑ · 60 m", "🚌 Kade · N ↑ · 90 m", "🚌 Plein (2 stops) · 120 m"]
+
+
+async def test_no_answer_after_choosing_keeps_the_choice(hass, ready, aioclient_mock):
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(re.compile(r"https://v0\.ovapi\.nl/tpc/.*"), status=503)
+    f = await install(hass)
+    await f.send(query="", more=more())
+    await f.send(stops=[MAIN, OTHER])
+    assert f.r["step_id"] == "select_stop" and f.r["errors"] == {"base": "cannot_connect"}
+    assert f.default("stops") == [MAIN, OTHER]
+    assert len(asked(aioclient_mock)) == 1  # not once more per code
+    aioclient_mock.clear_requests()
+    _mock_live(aioclient_mock)
+    await f.send(stops=[MAIN, OTHER])
     assert f.r["step_id"] == "refresh"
 
 
@@ -408,7 +448,7 @@ async def test_the_map_counts_only_when_it_was_used(hass, ready, monkeypatch):
 
     async def candidates(lat, lon, radius, *args):
         seen.append((lat, lon, radius))
-        return [], []
+        return []
 
     monkeypatch.setattr(ready, "async_candidates", candidates)
     home = (hass.config.latitude, hass.config.longitude)
@@ -435,7 +475,7 @@ async def test_another_address_after_nothing_nearby(hass, ready, monkeypatch):
 
     async def candidates(lat, lon, radius, *args):
         seen.append((lat, lon, radius))
-        return [], []
+        return []
 
     monkeypatch.setattr(ready, "async_candidates", candidates)
     f = await install(hass)
@@ -470,8 +510,8 @@ async def test_search_covers_500_m_and_can_be_wider(hass, ready):
     f = await install(hass)
     assert f.default("location", "map")["radius"] == 500 and "500 m" in f.r["description_placeholders"]["intro"]
     await f.send(query="", more=more(radius=50))
-    assert [str(k) for k in f.fields()] == ["stops", "hidden"]
-    assert {o["value"] for o in f.fields()["stops"].config["options"]} == {MAIN, OTHER}
+    assert [str(k) for k in f.fields()] == ["stops"]
+    assert {o["value"] for o in f.fields()["stops"].config["options"]} == {MAIN, OTHER, "99900413", "99900777"}
 
 
 @pytest.mark.parametrize(
@@ -922,9 +962,9 @@ async def test_home_address_lookup(hass, aioclient_mock):
 async def test_results_stay_within_the_limit(hass, ready, monkeypatch):
     seen = []
 
-    async def candidates(lat, lon, radius, tz, now, progress=None, modes=("bus",)):
+    async def candidates(lat, lon, radius, modes=("bus",)):
         seen.append((round(lat, 2), round(lon, 2), radius))
-        return [], []
+        return []
 
     monkeypatch.setattr(ready, "async_candidates", candidates)
     f = await install(hass)
