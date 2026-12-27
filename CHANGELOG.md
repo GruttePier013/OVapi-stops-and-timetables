@@ -4,6 +4,7 @@
 
 - Small fixes to the device creation flow in Home Assistant.
 - Searching for stops no longer asks OVapi about every stop nearby, only about the stops you choose.
+- New step while adding a stop: choose which lines you want to see, with a label per line.
 
 ## [2.0.1]
 

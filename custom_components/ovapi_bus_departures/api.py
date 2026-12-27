@@ -884,6 +884,7 @@ class DutchBusApi:
                 "lines": {},  # what departs now, or what the timetable says when that is nothing
                 "line_modes": {},
                 "planned": {},  # the other lines of the timetable, next to those that depart now
+                "towards": {},  # every line of the stop, with its destination
                 "mode": q["mode"],
                 "usual": False,  # True when the lines come from the timetable
                 "in_use": None,  # False: no departures and no lines in the timetable; None: cannot tell
@@ -900,6 +901,7 @@ class DutchBusApi:
             if usual := self.usual.known(_quay_codes(c)):
                 c["lines"] = sort_lines({x["line"]: _line_text(x) for x in usual})
                 c["line_modes"] = {x["line"]: x["mode"] for x in usual}
+                c["towards"] = sort_lines({x["line"]: x["destination"] for x in usual})
                 c["destination"] = usual[0]["destination"] if c["quay"] else ""  # typed codes can be both directions
                 c["usual"] = c["in_use"] = True
             else:
@@ -938,8 +940,13 @@ class DutchBusApi:
                 c["planned"] = {line: mode for line, mode in c["line_modes"].items() if line not in live}
                 modes = {d["line"]: d["transport_type"] for d in departures if d["transport_type"]}
                 c["lines"], c["line_modes"] = sort_lines(live), {**c["line_modes"], **modes}
+                view = build_view(dedupe_departures(departures), now)
+                for line in live:
+                    towards = main_destination([d for d in view if d["line"] == line])
+                    c["towards"][line] = towards or c["towards"].get(line, "")
+                c["towards"] = sort_lines(c["towards"])
                 if c["quay"]:
-                    c["destination"] = main_destination(build_view(dedupe_departures(departures), now)) or c["destination"]
+                    c["destination"] = main_destination(view) or c["destination"]
                 c["usual"], c["in_use"] = False, True
         if progress:
             progress(1.0)

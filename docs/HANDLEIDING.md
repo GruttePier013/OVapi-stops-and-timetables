@@ -127,7 +127,10 @@ Tijdens het toevoegen laat een lijn bovenaan zien waar je bent: *Setup → Halte
    Elk soort vervoer heeft een eigen kleur. De lijnen komen uit de dienstregeling; de eerste keer zoeken in een nieuw gebied
    duurt daardoor langer. OVapi wordt alleen gevraagd naar de haltes die je kiest, in één verzoek. Kent OVapi een halte niet?
    Dan kun je een andere kiezen en staat die halte onderaan bij *Niet getoond*.
-5. **Waarvoor gebruik je deze halte?** Eén keuze zet alle instellingen voor het vernieuwen goed:
+5. **Welke lijnen wil je zien?** Eén label per lijn, met de bestemming, voor elke halte die je koos. Alle lijnen staan aan;
+   klik weg wat je niet wilt zien. Een gevuld label heeft nu actuele tijden, een label met alleen een rand staat in de
+   dienstregeling (*Legenda*). Bij een halte met één lijn sla je dit over. Staan alle lijnen aan, dan komt een nieuwe lijn er later vanzelf bij.
+6. **Waarvoor gebruik je deze halte?** Eén keuze zet alle instellingen voor het vernieuwen goed:
 
    | Gebruik | Vernieuwt |
    |---|---|
@@ -139,7 +142,7 @@ Tijdens het toevoegen laat een lijn bovenaan zien waar je bent: *Setup → Halte
    Ligt de halte in je thuiszone, dan wordt niet gekeken wie er in de buurt is; iedereen die thuis is zou altijd meetellen.
    *Meer opties → Zone-nadering gebruiken*: kies voor wie deze halte vernieuwt (begint met de personen van *Instellingen*;
    *Iedereen* zolang je niemand kiest), of zet het uit: dan volgt deze halte niemand.
-6. Een **samenvatting** toont wat er gemaakt is. De eerste keer kun je daar ook de naam en ruimte aanpassen.
+7. Een **samenvatting** toont wat er gemaakt is. De eerste keer kun je daar ook de naam en ruimte aanpassen.
 
 Klik op *Terug* of op een eerdere stap in de lijn bovenaan om terug te gaan (niet tijdens de allereerste installatie).
 

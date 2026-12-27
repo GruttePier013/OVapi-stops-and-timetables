@@ -597,9 +597,15 @@ const OVAPI_CHOICE_STYLE = `
   .ovapi-label small { display: block; font-weight: 400; margin-top: 2px; font-size: 12px; line-height: 16px; color: var(--secondary-text-color); }
   .ovapi-choice { display: block; padding-left: 6px; font-size: 14px; line-height: 20px; color: var(--primary-text-color); white-space: normal; }
   .ovapi-choice b { font-weight: 500; }
-  .ovapi-choice small { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; font-size: 12px; line-height: 16px; color: var(--secondary-text-color); }`;
+  .ovapi-choice small { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; font-size: 12px; line-height: 16px; color: var(--secondary-text-color); }
+  .checkbox-list:has(.ovapi-pick) { display: flex; flex-wrap: wrap; } /* the lines of a stop: small ones next to each other */
+  ha-checkbox:has(.ovapi-pick) { margin: 0 8px 8px 0; min-height: 0; max-width: 100%; box-sizing: border-box; }
+  ha-checkbox:has(.ovapi-pick)::part(base) { padding: 7px 12px 7px 10px; }
+  .ovapi-pick { display: flex; align-items: center; gap: 8px; padding-left: 0; font-size: 13px; }
+  ha-checkbox:has(.ovapi-pick):not(.ovapi-on) .ovapi-pick { opacity: 0.55; }`;
 const OVAPI_MODES = { "🚌": "bus", "🚋": "tram", "🚇": "metro", "⛴️": "boat" };
 const OVAPI_LINE = /(🚌|🚋|🚇|⛴️)\u00a0(\S+)/gu;
+const OVAPI_PICK = /^(🚌|🚋|🚇|⛴️)\u00a0(\S+)(?: → (.+?))?( · [^·]+)?$/u;
 const OVAPI_PLANNED = /^(🚌|🚋|🚇|⛴️) (.+?) (\S+(?:, \S+)*)$/u;
 
 function ovapiElement(tag, className, ...content) {
@@ -635,6 +641,12 @@ function ovapiShowTip(chip, planned) {
   const at = chip.getBoundingClientRect();
   tip.style.left = `${Math.max(8, Math.min(at.left, window.innerWidth - tip.offsetWidth - 8))}px`;
   tip.style.top = `${at.top - tip.offsetHeight - 6}px`;
+}
+
+/* '🚌 74 → Station · timetable', a line to choose: its chip with the destination; null: this is no line. */
+function ovapiPick(text) {
+  const found = text.match(OVAPI_PICK);
+  return found && ovapiElement("span", "ovapi-choice ovapi-pick", ovapiLine(OVAPI_MODES[found[1]], found[2], Boolean(found[4])), found[3] || "");
 }
 
 /* 'Markt → Station · line 🚌 2 🚌 350' or 'Daily routine: to work' as [name, ...what goes below it]; null: leave it as it is. */
@@ -702,9 +714,10 @@ function ovapiShowChoices(dialog, shown) {
       let ours = choice.querySelector(":scope > .ovapi-choice");
       if (ours?.ovapiText === text) continue;
       ours?.remove();
-      const parts = ovapiParts(text);
-      if (!parts) continue;
-      ours = ovapiElement("span", "ovapi-choice", ovapiElement("b", "", parts[0]), ovapiElement("small", "", ...parts.slice(1)));
+      ours = ovapiPick(text);
+      const parts = ours ? null : ovapiParts(text);
+      if (!ours && !parts) continue;
+      ours ||= ovapiElement("span", "ovapi-choice", ovapiElement("b", "", parts[0]), ovapiElement("small", "", ...parts.slice(1)));
       ours.setAttribute("aria-hidden", "true"); // the text of Home Assistant is still there
       ours.ovapiText = text;
       ovapiAddStyle(list, OVAPI_CHOICE_STYLE + OVAPI_LINE_STYLE);

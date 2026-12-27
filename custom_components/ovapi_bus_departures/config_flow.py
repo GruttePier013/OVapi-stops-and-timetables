@@ -114,7 +114,7 @@ CONF_DISPLAY = "display"
 
 EXAMPLE_ADDRESS = "Neude, Utrecht"  # shown when the home address is not known
 EXAMPLE_PLACE = (52.0929, 5.1184)
-MAX_PLACES = 12  # groups when choosing a stop; the translations have a title for each
+MAX_PLACES = 12  # groups when choosing a stop, and stops when choosing lines; the translations have a title for each
 # The position Home Assistant starts with before someone sets their home (onboarding map: Amsterdam)
 UNSET_LOCATIONS = ((0.0, 0.0), (52.3731339, 4.8903147))
 PROGRESS_AFTER_S = 1.0  # work that is done sooner gets no progress screen
@@ -227,7 +227,7 @@ else:
 
 
 # The screens for adding a stop (*custom* belongs to both adding and changing one)
-ADDING = frozenset({"general", "search", "which_stop", "select_stop", "not_in_use", "refresh", "summary"})
+ADDING = frozenset({"general", "search", "which_stop", "select_stop", "not_in_use", "lines", "refresh", "summary"})
 
 
 class StopFlowMixin(_FlowBase):
@@ -265,6 +265,7 @@ class StopFlowMixin(_FlowBase):
     _unknown: Sequence[dict[str, Any]] = ()  # the same, in the last check
     _total: int = 0
     _picked: list[str]
+    _line_choice: dict[str, list[str]] = {}  # stop -> the lines to show; empty or not there: all of them
     # the stops being set up, or the one being edited
     _new: list[dict[str, Any]]
     _refresh: dict[str, Any]  # the settings of the chosen use
@@ -653,6 +654,7 @@ class StopFlowMixin(_FlowBase):
             "lines": {},
             "line_modes": {},
             "planned": {},
+            "towards": {},
             "mode": "bus",
             "usual": False,
             "in_use": None,
@@ -712,7 +714,7 @@ class StopFlowMixin(_FlowBase):
     def _after_check(self) -> str:
         if self._unknown:
             return "unknown_stop"
-        return "not_in_use" if self._unused() else "refresh"
+        return "not_in_use" if self._unused() else "lines"
 
     async def async_step_unknown_stop(self, user_input: dict[str, Any] | None = None):
         """OVapi has no departure times for a chosen stop: it moves to the stops that cannot be chosen."""
@@ -857,11 +859,9 @@ class StopFlowMixin(_FlowBase):
             if choice == SKIP_UNUSED:
                 dropped = {c["id"] for c in unused}
                 self._picked = [stop for stop in self._picked if stop not in dropped]
-            return await self.async_step_refresh()
+            return await self.async_step_lines()
         one = len(unused) == 1
-        names = [self._stop_name(c) for c in unused]
-        sides = [self._side(c.get("bearing"), arrow=True) for c in unused]  # tells two sides of a street apart
-        names = [f"{n} ({side})" if side and names.count(n) > 1 else n for n, side in zip(names, sides, strict=True)]
+        names = self._stop_names(unused)
         choices = [SEARCH_AGAIN, *([SKIP_UNUSED] if len(unused) < len(self._picked) else []), ADD_ANYWAY]
         options = [
             {"value": key, "label": f"{self._t(f'flow_{key}')}: {self._t(f'flow_{key}_text')}"} for key in choices
@@ -877,6 +877,61 @@ class StopFlowMixin(_FlowBase):
                 self._t("flow_not_in_use_text"),
             ),
         )
+
+    # ------------------------------------------------------------ the lines to show
+    async def async_step_lines(self, user_input: dict[str, Any] | None = None):
+        """Which lines of the chosen stops? All of them are ticked; a stop with one line has nothing to choose."""
+        await self._async_load_texts()
+        found = [c for c in self._chosen_stops()[0] if len(c["towards"]) > 1]
+        if not found:
+            return await self.async_step_refresh()
+        stops, errors = found[:MAX_PLACES], {}
+        if user_input is not None:
+            for n, c in enumerate(stops, 1):
+                given = (user_input if len(stops) == 1 else user_input.get(f"stop_{n}") or {}).get(CONF_LINES) or []
+                lines = [line for line in c["towards"] if line in given]
+                if not lines:
+                    errors["base"] = "no_lines"
+                    continue
+                # all of them is no filter: a line that comes later is then shown as well
+                self._line_choice = {**self._line_choice, c["id"]: [] if len(lines) == len(c["towards"]) else lines}
+            if not errors:
+                return await self.async_step_refresh()
+        fields: dict[Any, Any] = {}
+        for n, c in enumerate(stops, 1):
+            options = [{"value": line, "label": self._line_text(c, line)} for line in c["towards"]]
+            ticked = [line for line in self._line_choice.get(c["id"], []) if line in c["towards"]] or list(c["towards"])
+            field = {vol.Optional(CONF_LINES, default=ticked): _select(options, multiple=True)}
+            if len(stops) == 1:
+                fields = field
+            else:
+                fields[vol.Required(f"stop_{n}")] = section(vol.Schema(field), {"collapsed": False})
+        names = self._stop_names(stops)
+        intro = self._t("flow_choose_lines")
+        if len(found) > len(stops):
+            intro += f" {self._t('flow_choose_lines_rest')}"
+        return await self._async_form(
+            "lines",
+            view.STOP,
+            fields,
+            errors,
+            last_step=False,
+            intro=view.info(intro) + (f"\n\n**{_md(names[0])}**" if len(stops) == 1 else ""),
+            **{f"stop_{n}": name for n, name in enumerate(names, 1)},
+        )
+
+    def _line_text(self, c: dict[str, Any], line: str) -> str:
+        """'🚌 74 → Station', and whether it is only in the timetable; our script makes a coloured label of the line."""
+        text = view.line_label(line, c["line_modes"].get(line) or c["mode"])
+        if c["towards"][line]:
+            text += f" → {c['towards'][line]}"
+        return text if line in c["lines"] and not c["usual"] else f"{text} · {self._t('flow_timetable')}"
+
+    def _stop_names(self, stops: list[dict[str, Any]]) -> list[str]:
+        """The names, with the compass direction where that tells two sides of a street apart."""
+        names = [self._stop_name(c) for c in stops]
+        sides = [self._side(c.get("bearing"), arrow=True) for c in stops]
+        return [f"{n} ({side})" if side and names.count(n) > 1 else n for n, side in zip(names, sides, strict=True)]
 
     # ------------------------------------------------------------ what the stop is used for
     def _use_fields(self, use: str) -> dict[Any, Any]:
@@ -1018,6 +1073,10 @@ class StopFlowMixin(_FlowBase):
 
     def _stop_from(self, c: dict[str, Any], *, zone_off: bool = False) -> dict[str, Any]:
         """The configuration of a new stop."""
+        lines = self._line_choice.get(c["id"], [])
+        towards = [c["towards"][line] for line in lines if c["towards"].get(line)]
+        if c.get("destination") and towards and c["destination"] not in towards:
+            c = {**c, "destination": towards[0]}  # none of the chosen lines goes where the name says
         destination = c.get("destination") or ""
         name = self._stop_name(c)
         taken = {s["name"] for s in [*self._existing(), *getattr(self, "_new", [])]}
@@ -1027,7 +1086,7 @@ class StopFlowMixin(_FlowBase):
         stop: dict[str, Any] = {
             "name": name,
             "tpc_codes": list(c["tpc_codes"]),
-            "lines": [],
+            "lines": list(lines),
             "destinations": [],
             "stop_code": c.get("quay") or c["tpc"],
             CONF_ORIGIN: {

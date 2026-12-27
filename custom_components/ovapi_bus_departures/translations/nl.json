@@ -74,6 +74,88 @@
           }
         }
       },
+      "lines": {
+        "title": "Welke lijnen wil je zien?",
+        "description": "{stepper}\n\n{intro}",
+        "data": {
+          "lines": "Lijnen"
+        },
+        "submit": "Volgende",
+        "sections": {
+          "stop_1": {
+            "name": "{stop_1}",
+            "data": {
+              "lines": "Lijnen"
+            }
+          },
+          "stop_2": {
+            "name": "{stop_2}",
+            "data": {
+              "lines": "Lijnen"
+            }
+          },
+          "stop_3": {
+            "name": "{stop_3}",
+            "data": {
+              "lines": "Lijnen"
+            }
+          },
+          "stop_4": {
+            "name": "{stop_4}",
+            "data": {
+              "lines": "Lijnen"
+            }
+          },
+          "stop_5": {
+            "name": "{stop_5}",
+            "data": {
+              "lines": "Lijnen"
+            }
+          },
+          "stop_6": {
+            "name": "{stop_6}",
+            "data": {
+              "lines": "Lijnen"
+            }
+          },
+          "stop_7": {
+            "name": "{stop_7}",
+            "data": {
+              "lines": "Lijnen"
+            }
+          },
+          "stop_8": {
+            "name": "{stop_8}",
+            "data": {
+              "lines": "Lijnen"
+            }
+          },
+          "stop_9": {
+            "name": "{stop_9}",
+            "data": {
+              "lines": "Lijnen"
+            }
+          },
+          "stop_10": {
+            "name": "{stop_10}",
+            "data": {
+              "lines": "Lijnen"
+            }
+          },
+          "stop_11": {
+            "name": "{stop_11}",
+            "data": {
+              "lines": "Lijnen"
+            }
+          },
+          "stop_12": {
+            "name": "{stop_12}",
+            "data": {
+              "lines": "Lijnen"
+            }
+          }
+        }
+      },
       "refresh": {
         "title": "Waarvoor gebruik je deze halte?",
         "description": "{stepper}\n\n{intro}",
@@ -253,6 +335,7 @@
       "already_added": "Deze halte heb je al toegevoegd.",
       "no_selection": "Kies minstens één halte.",
       "stop_unknown": "OVapi heeft geen vertrektijden voor {unknown}. Kies een andere halte.",
+      "no_lines": "Kies bij elke halte minstens één lijn.",
       "nothing_selected": "Vink aan welke haltes je wilt verwijderen.",
       "one_stop": "Je hebt in meerdere plaatsen een halte gekozen. Kies er één.",
       "choose_stop": "Kies een halte."
@@ -496,6 +579,88 @@
           }
         }
       },
+      "lines": {
+        "title": "Welke lijnen wil je zien?",
+        "description": "{stepper}\n\n{intro}",
+        "data": {
+          "lines": "Lijnen"
+        },
+        "submit": "Volgende",
+        "sections": {
+          "stop_1": {
+            "name": "{stop_1}",
+            "data": {
+              "lines": "Lijnen"
+            }
+          },
+          "stop_2": {
+            "name": "{stop_2}",
+            "data": {
+              "lines": "Lijnen"
+            }
+          },
+          "stop_3": {
+            "name": "{stop_3}",
+            "data": {
+              "lines": "Lijnen"
+            }
+          },
+          "stop_4": {
+            "name": "{stop_4}",
+            "data": {
+              "lines": "Lijnen"
+            }
+          },
+          "stop_5": {
+            "name": "{stop_5}",
+            "data": {
+              "lines": "Lijnen"
+            }
+          },
+          "stop_6": {
+            "name": "{stop_6}",
+            "data": {
+              "lines": "Lijnen"
+            }
+          },
+          "stop_7": {
+            "name": "{stop_7}",
+            "data": {
+              "lines": "Lijnen"
+            }
+          },
+          "stop_8": {
+            "name": "{stop_8}",
+            "data": {
+              "lines": "Lijnen"
+            }
+          },
+          "stop_9": {
+            "name": "{stop_9}",
+            "data": {
+              "lines": "Lijnen"
+            }
+          },
+          "stop_10": {
+            "name": "{stop_10}",
+            "data": {
+              "lines": "Lijnen"
+            }
+          },
+          "stop_11": {
+            "name": "{stop_11}",
+            "data": {
+              "lines": "Lijnen"
+            }
+          },
+          "stop_12": {
+            "name": "{stop_12}",
+            "data": {
+              "lines": "Lijnen"
+            }
+          }
+        }
+      },
       "refresh": {
         "title": "Waarvoor gebruik je deze halte?",
         "description": "{stepper}\n\n{intro}",
@@ -670,6 +835,7 @@
       "already_added": "Deze halte heb je al toegevoegd.",
       "no_selection": "Kies minstens één halte.",
       "stop_unknown": "OVapi heeft geen vertrektijden voor {unknown}. Kies een andere halte.",
+      "no_lines": "Kies bij elke halte minstens één lijn.",
       "nothing_selected": "Vink aan welke haltes je wilt verwijderen.",
       "one_stop": "Je hebt in meerdere plaatsen een halte gekozen. Kies er één.",
       "choose_stop": "Kies een halte."
@@ -1248,6 +1414,15 @@
     },
     "flow_choose_stops": {
       "message": "Kies uit de resultaten de haltes die je wilt opslaan."
+    },
+    "flow_choose_lines": {
+      "message": "Alle lijnen staan aan. Klik de lijnen weg die je niet wilt zien; aanpassen kan later bij Halte bewerken."
+    },
+    "flow_choose_lines_rest": {
+      "message": "Bij de overige haltes blijven alle lijnen aan."
+    },
+    "flow_timetable": {
+      "message": "dienstregeling"
     },
     "flow_hidden_unknown": {
       "message": "OVapi geeft voor deze haltes geen actuele vertrektijden. Ze zijn daarom niet te kiezen."

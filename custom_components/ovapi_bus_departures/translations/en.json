@@ -74,6 +74,88 @@
           }
         }
       },
+      "lines": {
+        "title": "Which lines do you want to see?",
+        "description": "{stepper}\n\n{intro}",
+        "data": {
+          "lines": "Lines"
+        },
+        "submit": "Next",
+        "sections": {
+          "stop_1": {
+            "name": "{stop_1}",
+            "data": {
+              "lines": "Lines"
+            }
+          },
+          "stop_2": {
+            "name": "{stop_2}",
+            "data": {
+              "lines": "Lines"
+            }
+          },
+          "stop_3": {
+            "name": "{stop_3}",
+            "data": {
+              "lines": "Lines"
+            }
+          },
+          "stop_4": {
+            "name": "{stop_4}",
+            "data": {
+              "lines": "Lines"
+            }
+          },
+          "stop_5": {
+            "name": "{stop_5}",
+            "data": {
+              "lines": "Lines"
+            }
+          },
+          "stop_6": {
+            "name": "{stop_6}",
+            "data": {
+              "lines": "Lines"
+            }
+          },
+          "stop_7": {
+            "name": "{stop_7}",
+            "data": {
+              "lines": "Lines"
+            }
+          },
+          "stop_8": {
+            "name": "{stop_8}",
+            "data": {
+              "lines": "Lines"
+            }
+          },
+          "stop_9": {
+            "name": "{stop_9}",
+            "data": {
+              "lines": "Lines"
+            }
+          },
+          "stop_10": {
+            "name": "{stop_10}",
+            "data": {
+              "lines": "Lines"
+            }
+          },
+          "stop_11": {
+            "name": "{stop_11}",
+            "data": {
+              "lines": "Lines"
+            }
+          },
+          "stop_12": {
+            "name": "{stop_12}",
+            "data": {
+              "lines": "Lines"
+            }
+          }
+        }
+      },
       "refresh": {
         "title": "What do you use this stop for?",
         "description": "{stepper}\n\n{intro}",
@@ -253,6 +335,7 @@
       "already_added": "You have already added this stop.",
       "no_selection": "Choose at least one stop.",
       "stop_unknown": "OVapi has no departure times for {unknown}. Choose another stop.",
+      "no_lines": "Choose at least one line for every stop.",
       "nothing_selected": "Tick the stops you want to remove.",
       "one_stop": "You chose a stop in more than one town. Choose one.",
       "choose_stop": "Choose a stop."
@@ -496,6 +579,88 @@
           }
         }
       },
+      "lines": {
+        "title": "Which lines do you want to see?",
+        "description": "{stepper}\n\n{intro}",
+        "data": {
+          "lines": "Lines"
+        },
+        "submit": "Next",
+        "sections": {
+          "stop_1": {
+            "name": "{stop_1}",
+            "data": {
+              "lines": "Lines"
+            }
+          },
+          "stop_2": {
+            "name": "{stop_2}",
+            "data": {
+              "lines": "Lines"
+            }
+          },
+          "stop_3": {
+            "name": "{stop_3}",
+            "data": {
+              "lines": "Lines"
+            }
+          },
+          "stop_4": {
+            "name": "{stop_4}",
+            "data": {
+              "lines": "Lines"
+            }
+          },
+          "stop_5": {
+            "name": "{stop_5}",
+            "data": {
+              "lines": "Lines"
+            }
+          },
+          "stop_6": {
+            "name": "{stop_6}",
+            "data": {
+              "lines": "Lines"
+            }
+          },
+          "stop_7": {
+            "name": "{stop_7}",
+            "data": {
+              "lines": "Lines"
+            }
+          },
+          "stop_8": {
+            "name": "{stop_8}",
+            "data": {
+              "lines": "Lines"
+            }
+          },
+          "stop_9": {
+            "name": "{stop_9}",
+            "data": {
+              "lines": "Lines"
+            }
+          },
+          "stop_10": {
+            "name": "{stop_10}",
+            "data": {
+              "lines": "Lines"
+            }
+          },
+          "stop_11": {
+            "name": "{stop_11}",
+            "data": {
+              "lines": "Lines"
+            }
+          },
+          "stop_12": {
+            "name": "{stop_12}",
+            "data": {
+              "lines": "Lines"
+            }
+          }
+        }
+      },
       "refresh": {
         "title": "What do you use this stop for?",
         "description": "{stepper}\n\n{intro}",
@@ -670,6 +835,7 @@
       "already_added": "You have already added this stop.",
       "no_selection": "Choose at least one stop.",
       "stop_unknown": "OVapi has no departure times for {unknown}. Choose another stop.",
+      "no_lines": "Choose at least one line for every stop.",
       "nothing_selected": "Tick the stops you want to remove.",
       "one_stop": "You chose a stop in more than one town. Choose one.",
       "choose_stop": "Choose a stop."
@@ -1248,6 +1414,15 @@
     },
     "flow_choose_stops": {
       "message": "Select the stops you want to save from the results."
+    },
+    "flow_choose_lines": {
+      "message": "All lines are on. Click away the lines you do not want to see; you can change this later under Edit a stop."
+    },
+    "flow_choose_lines_rest": {
+      "message": "The other stops keep all their lines."
+    },
+    "flow_timetable": {
+      "message": "timetable"
     },
     "flow_hidden_unknown": {
       "message": "OVapi has no live departure times for these stops, so you cannot choose them."

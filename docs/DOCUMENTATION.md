@@ -177,7 +177,10 @@ While you add a stop, a progress line shows where you are: *Setup → Stop → S
    Every type of transport has its own colour. The lines come from the timetable, so the first search in a new area takes
    longer. OVapi is only asked about the stops you choose, in one request. Does it not know a stop? Then you can choose
    another one, and that stop moves to *Not shown* at the bottom.
-5. **What do you use this stop for?** One choice sets all its refresh settings:
+5. **Which lines do you want to see?** One label per line, with its destination, for every stop you chose. All lines are on;
+   click away the ones you do not want. A filled label has live times now, one with only a frame comes from the timetable
+   (*Legend*). A stop with one line skips this. With all lines on, a line that is added later shows up by itself.
+6. **What do you use this stop for?** One choice sets all its refresh settings:
 
    | Use | Refreshes |
    |---|---|
@@ -189,7 +192,7 @@ While you add a stop, a progress line shows where you are: *Setup → Stop → S
    A stop in your home zone does not look at who is near, because everyone at home would always count.
    *More options → Use the zone approach*: choose for whom this stop refreshes (it starts with the persons of *Settings*;
    *Everyone* unless you choose someone), or turn it off and this stop follows nobody.
-6. A **summary** shows what was made. The first time you can also change the name and area there.
+7. A **summary** shows what was made. The first time you can also change the name and area there.
 
 Use *Back*, or click an earlier step on the progress line, to go back (not during the very first installation).
 

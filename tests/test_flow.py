@@ -56,7 +56,7 @@ async def ready(hass, aioclient_mock, tmp_path, monkeypatch):
 class Flow:
     """Drives a flow and waits for the progress screens."""
 
-    stop_at_summary = False
+    stop_at_summary = stop_at_lines = False
 
     def __init__(self, hass, manager):
         self.hass, self.manager, self.phases, self.r = hass, manager, [], None
@@ -83,11 +83,18 @@ class Flow:
                 user_input["map"] = {"location": {**self.default("location", "map"), "radius": radius}}
         self.r = await self.manager.async_configure(self.r["flow_id"], user_input)
         await self._settle()
+        if self.r.get("step_id") == "lines" and not self.stop_at_lines:  # keep all lines
+            self.r = await self.manager.async_configure(self.r["flow_id"], self.all_lines())
         if self.r.get("step_id") == "summary" and not self.stop_at_summary:  # press 'Add' and keep what it showed
             shown = self.r["description_placeholders"]
             self.r = await self.manager.async_configure(self.r["flow_id"], {})
             self.r = {**self.r, "description_placeholders": {**shown, **self.r["description_placeholders"]}}
         return self.r
+
+    def all_lines(self):
+        """What the browser sends when nothing was changed on the screen with the lines."""
+        fields = [str(k) for k in self.fields()]
+        return {k: {"lines": self.default("lines", k)} for k in fields} if fields != ["lines"] else {"lines": self.default("lines")}
 
     def fields(self, part=None):
         schema = self.r["data_schema"].schema
@@ -399,6 +406,81 @@ async def test_ovapi_is_only_asked_about_the_chosen_stops(hass, ready, aioclient
     assert options[OTHER] == "Voorbeeldlaan → Noordstad · line 🚌\u00a074"
     await f.send(stops=[OTHER])
     assert f.r["step_id"] == "refresh" and asked(aioclient_mock) == [[OTHER]]
+
+
+@pytest.mark.parametrize("first", [True, False])
+async def test_choose_the_lines_while_adding(hass, ready, first):
+    """In the first setup and later on: which lines of the chosen stops do you want to see?"""
+    hass.config.language = "nl"
+    if first:
+        f = await install(hass)
+    else:
+        e = entry([])
+        await setup(hass, e)
+        f = Flow(hass, hass.config_entries.options)
+        await f.start(e.entry_id)
+    f.stop_at_lines = True
+    await f.send(query="", more=more())
+    await f.send(stops=[MAIN])
+    assert f.r["step_id"] == "lines" and "nl_3.svg" in f.r["description_placeholders"]["stepper"]
+    options = {o["value"]: o["label"] for o in f.fields()["lines"].config["options"]}
+    assert options == {
+        "34": "🚌\u00a034 → Voorbeeldstad", "73": "🚌\u00a073 → Voorbeeldstad Centrum", "74": "🚌\u00a074 → Station Centraal",
+    }
+    assert f.default("lines") == ["34", "73", "74"]  # all of them, as when editing a stop
+    assert "**Voorbeeldstad, Voorbeeldlaan naar Station Centraal**" in f.r["description_placeholders"]["intro"]
+    await f.send(lines=[])
+    assert f.r["step_id"] == "lines" and f.r["errors"] == {"base": "no_lines"}
+    await f.send(lines=["73"])
+    assert f.r["step_id"] == "refresh"
+    assert f.manager._progress[f.r["flow_id"]].go_back(flow_view.SETTINGS)  # Back: the choice is still there
+    f.r = await f.manager.async_configure(f.r["flow_id"])
+    assert f.r["step_id"] == "lines" and f.default("lines") == ["73"]
+    await f.send(lines=["73"])
+    r = await f.send(use="routine", more={})
+    assert "🚌\u00a073" in r["description_placeholders"]["summary"] and "🚌\u00a074" not in r["description_placeholders"]["summary"]
+    await hass.async_block_till_done()
+    e = hass.config_entries.async_entries(DOMAIN)[0]
+    stop = (e.options.get("stops") or e.data["stops"])[0]
+    assert stop["lines"] == ["73"]
+    assert stop["name"] == "Voorbeeldstad, Voorbeeldlaan naar Voorbeeldstad Centrum"  # where the chosen line goes
+
+
+async def test_lines_per_stop_and_all_of_them_is_no_filter(hass, ready):
+    f = await install(hass)
+    f.stop_at_lines = True
+    await f.send(query="", more=more())
+    await f.send(stops=[MAIN, OTHER])  # the other stop has one line: nothing to choose
+    assert [str(k) for k in f.fields()] == ["lines"]
+
+    f = await install(hass)
+    f.stop_at_lines = True
+    await f.send(query="", more=more())
+    for c in f.manager._progress[f.r["flow_id"]]._candidates:
+        if c["id"] == OTHER:
+            c["towards"] = {"8": "Zuidstad"}  # only in the timetable
+    await f.send(stops=[MAIN, OTHER])
+    assert [str(k) for k in f.fields()] == ["stop_1", "stop_2"]
+    names = {f.r["description_placeholders"][k] for k in ("stop_1", "stop_2")}
+    assert names == {"Voorbeeldstad, Voorbeeldlaan to Station Centraal", "Voorbeeldstad, Voorbeeldlaan to Noordstad"}
+    second = [o["label"] for o in f.fields("stop_2")["lines"].config["options"]]
+    assert second == ["🚌\u00a08 → Zuidstad · timetable", "🚌\u00a074 → Noordstad"]
+    await f.send(stop_1={"lines": ["34", "73", "74"]}, stop_2={"lines": ["74"]})
+    r = await f.send(use="routine", more={})
+    assert {s["tpc_codes"][0]: s["lines"] for s in r["data"]["stops"]} == {MAIN: [], OTHER: ["74"]}
+
+
+async def test_more_stops_than_the_screen_with_lines_can_show(hass, ready):
+    f = await install(hass)
+    f.stop_at_lines = True
+    await f.send(query="", more=more())
+    await f.send(stops=[MAIN])
+    flow = f.manager._progress[f.r["flow_id"]]
+    one = next(c for c in flow._candidates if c["id"] == MAIN)
+    flow._candidates = [{**one, "id": str(n)} for n in range(14)]
+    flow._picked = [str(n) for n in range(14)]
+    f.r = await flow.async_step_lines()
+    assert len(f.fields()) == 12 and "keep all their lines" in f.r["description_placeholders"]["intro"]
 
 
 async def test_a_stop_that_ovapi_does_not_know_is_explained(hass, ready):

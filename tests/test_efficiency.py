@@ -117,7 +117,7 @@ async def test_chosen_stops_are_checked_in_one_request(hass, aioclient_mock):
     aioclient_mock.get(URL.format("99900421,99900422"), json=both)
     stops = [
         {"tpc_codes": [code], "quay": f"NL:Q:{code}", "name": "", "town": "", "lat": None, "lon": None,
-         "lines": {}, "line_modes": {}, "destination": "", "checked": False}
+         "lines": {}, "line_modes": {}, "towards": {}, "destination": "", "checked": False}
         for code in ("99900421", "99900422")
     ]
     api = get_api(hass)
