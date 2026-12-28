@@ -403,7 +403,7 @@ async def test_ovapi_is_only_asked_about_the_chosen_stops(hass, ready, aioclient
     f.r = await f.manager.async_configure(f.r["flow_id"])
     await f.send(query="", more=more())
     options = {o["value"]: o["label"] for o in f.fields()["stops"].config["options"]}
-    assert options[OTHER] == "Voorbeeldlaan → Noordstad · line 🚌\u00a074"
+    assert options[OTHER] == "Voorbeeldlaan, towards Noordstad · line 🚌\u00a074"
     await f.send(stops=[OTHER])
     assert f.r["step_id"] == "refresh" and asked(aioclient_mock) == [[OTHER]]
 

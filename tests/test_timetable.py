@@ -278,7 +278,7 @@ async def test_lines_that_do_not_run_now_are_shown_next_to_the_live_ones(hass, r
 
     f = await install(hass)
     await f.send(query=HOME, more=more())
-    assert label().endswith("→ Noordstad · 🚌 toegewezen buslijnen 74 · 🚋 toegewezen tramlijnen 8")  # the timetable
+    assert label().endswith(", richting Noordstad · 🚌 toegewezen buslijnen 74 · 🚋 toegewezen tramlijnen 8")  # the timetable
     await f.send(stops=[MAIN])  # now OVapi is asked
     f.r = await f.manager._progress[f.r["flow_id"]].async_step_select_stop()
     assert label().endswith("· lijn 🚌\u00a034 🚌\u00a073 🚌\u00a074 · 🚋 toegewezen tramlijnen 8")
@@ -293,7 +293,7 @@ async def test_search_edit_and_sensor_at_night(hass, ready, ndov, monkeypatch): 
     await f.send(query=HOME, more=more())
     labels = {o["value"]: o["label"] for o in f.fields()["stops"].config["options"]}
     assert f"→ Via & West" not in labels[MAIN]  # noqa: F541 - the busiest line decides
-    assert labels[MAIN].endswith("→ Noordstad · 🚌 toegewezen buslijnen 74 · 🚋 toegewezen tramlijnen 8")
+    assert labels[MAIN].endswith(", richting Noordstad · 🚌 toegewezen buslijnen 74 · 🚋 toegewezen tramlijnen 8")
     await f.send(stops=[MAIN])
     r = await f.send(use="routine", more={})
     stop = r["data"]["stops"][0]

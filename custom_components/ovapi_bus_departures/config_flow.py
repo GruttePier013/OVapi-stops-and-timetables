@@ -821,21 +821,18 @@ class StopFlowMixin(_FlowBase):
 
     # ------------------------------------------------------------ results
     def _labels(self) -> dict[str, str]:
-        """'Neude → Utrecht CS · lijn 🚌 2 🚌 350' per stop (each direction is one)."""
+        """'Neude, richting Utrecht CS · lijn 🚌 2 🚌 350' per stop (each direction is one)."""
         towns = {c["town"] for c in self._candidates if c.get("town")}
 
         def label(c: dict[str, Any], compass: bool) -> str:
             text = c["name"] + (f" ({c['town']})" if len(towns) > 1 and c.get("town") else "")
-            several = self._towards_text(c)
-            to = "" if several else (self._goes_to(c) or [""])[0] if len(c["towards"]) >= BUSY_LINES else c.get("destination")
-            if to:
-                text += f" → {to}"
+            to = (self._goes_to(c) or [""])[0] if len(c["towards"]) >= BUSY_LINES else c.get("destination")
+            if towards := self._towards_text(c) or (self._t("flow_towards", destination=to) if to else ""):
+                text += f", {towards}"
             if (compass or not c.get("destination")) and (side := self._side(c.get("bearing"), arrow=True)):
                 text += f" · {side}"
             if c["side"] and self._platform:
                 text += f" · {self._t('flow_platform', platform=c['side'])}"
-            if several:
-                text += f" · {several}"
             if c.get("usual"):  # from the timetable, per type of transport
                 return f"{text} · {view.assigned(c['line_modes'], self._t)}"
             if c["lines"]:
@@ -964,10 +961,8 @@ class StopFlowMixin(_FlowBase):
             if not errors:
                 return await self.async_step_refresh()
         fields: dict[Any, Any] = {}
-        grouped = False
         for n, c in enumerate(stops, 1):
             ways = compact(self._directions(c))
-            grouped = grouped or len(ways) > 1
             options = [
                 {"value": line, "label": f"{self._direction_name(c, way)}: {self._line_text(c, line)}"}
                 for way in ways
@@ -980,7 +975,7 @@ class StopFlowMixin(_FlowBase):
             else:
                 fields[vol.Required(f"stop_{n}")] = section(vol.Schema(field), {"collapsed": False})
         names = self._stop_names(stops)
-        intro = self._t("flow_choose_directions" if grouped else "flow_choose_lines")
+        intro = self._t("flow_choose_lines")
         if len(found) > len(stops):
             intro += f" {self._t('flow_choose_lines_rest')}"
         return await self._async_form(

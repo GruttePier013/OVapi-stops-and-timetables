@@ -1416,13 +1416,10 @@
       "message": "Kies uit de resultaten de haltes die je wilt opslaan."
     },
     "flow_choose_lines": {
-      "message": "Alle lijnen staan aan. Klik de lijnen weg die je niet wilt zien; aanpassen kan later bij Halte bewerken."
+      "message": "Selecteer welke lijnen je wilt volgen. Aanpassen kan via instellingen > Halte bewerken."
     },
     "flow_choose_lines_rest": {
       "message": "Bij de overige haltes blijven alle lijnen aan."
-    },
-    "flow_choose_directions": {
-      "message": "Alle lijnen staan aan. Klik op een richting om die lijnen samen aan of uit te zetten, of klik op een losse lijn. Aanpassen kan later bij Halte bewerken."
     },
     "flow_direction_towards": {
       "message": "Richting {town}"

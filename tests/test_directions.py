@@ -116,14 +116,14 @@ def labels(f, part=None):
 
 async def test_the_list_says_where_a_busy_stop_goes(choose):
     found = labels(choose)
-    assert found[MAIN].startswith("Voorbeeldlaan · richting Ooststad, Duinen, Noorddorp e.a. · 🚌 toegewezen buslijnen 2, 5,")
-    assert found[OTHER].startswith("Voorbeeldlaan · richting Zuidstad, Westhaven, Voorbeeldstad CS e.a. · ")
+    assert found[MAIN].startswith("Voorbeeldlaan, richting Ooststad, Duinen, Noorddorp e.a. · 🚌 toegewezen buslijnen 2, 5,")
+    assert found[OTHER].startswith("Voorbeeldlaan, richting Zuidstad, Westhaven, Voorbeeldstad CS e.a. · ")
 
 
 async def test_choosing_a_direction_gives_the_name(hass, choose):
     f = await _chosen(choose, MAIN)
     assert "**Voorbeeldstad, Voorbeeldlaan**" in f.r["description_placeholders"]["intro"]
-    assert "Klik op een richting" in f.r["description_placeholders"]["intro"]
+    assert "Selecteer welke lijnen je wilt volgen." in f.r["description_placeholders"]["intro"]
     options = labels(f)
     assert list(options) == ["73", "74", "350", "55", "77", "2", "5", "N8", "N20"]
     assert options["74"] == "Richting Ooststad: 🚌\u00a074 → Bosrand Station · dienstregeling"
