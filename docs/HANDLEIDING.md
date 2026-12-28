@@ -190,6 +190,9 @@ om terug te gaan). Alleen de marker verschuift; afstanden en zones gebruiken de 
 
 ## 6. Entiteiten per halte
 
+Een halte hernoemen kan bij *Halte bewerken* of door het apparaat een andere naam te geven; dat komt op hetzelfde neer.
+De entiteit-id's blijven dan zoals ze zijn, tot je op de apparaatpagina de entiteit-id's opnieuw laat aanmaken.
+
 | Entiteit | Inhoud |
 |---|---|
 | **Vertrektijden** | `14:05 (Line 10)`, `No departures` of `Refresh data`; het attribuut `departures` bevat alle komende bussen, `cancelled` de vervallen ritten (met `reason` en `advice`), `stale` is waar zolang de gegevens verouderd zijn |

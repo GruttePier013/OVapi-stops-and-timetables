@@ -16,7 +16,6 @@ from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
-from homeassistant.util import slugify
 
 from .const import (
     CONF_AREA,
@@ -25,13 +24,12 @@ from .const import (
     CONF_MINUTE_UPDATES,
     DEFAULT_LINE_SENSORS,
     DOMAIN,
-    ENTITY_ID_PREFIX,
-    ID_SUFFIX,
     INTEGRATION_VERSION,
     OVAPI_BASE,
     STATIC_URL,
 )
 from .coordinator import DutchBusConfigEntry, StopCoordinator
+from .names import async_suggest_entity_id, object_id
 from .parser import (
     distance_m,
     first_transport_type,
@@ -117,10 +115,7 @@ class DutchBusEntity(CoordinatorEntity[StopCoordinator]):
         # unique_id format unchanged since 0.1.x
         self._attr_unique_id = f"{coordinator.key}_{key}"
         platform = type(self).__module__.rsplit(".", 1)[-1]  # module names equal the platform domains
-        suffix = ID_SUFFIX.get(key, key)  # line sensors: line_<number>
-        parts = [ENTITY_ID_PREFIX, coordinator.stop["name"], suffix]
-        # slugify the whole id: a line number such as "N74" must not give an invalid (upper case) entity id
-        self.entity_id = f"{platform}.{slugify('_'.join(p for p in parts if p))}"
+        self.entity_id = f"{platform}.{object_id(coordinator.stop['name'], key)}"
         loc = coordinator.location
         # 'Visit' on the device page opens the stop on a map
         url = (
@@ -142,6 +137,11 @@ class DutchBusEntity(CoordinatorEntity[StopCoordinator]):
             configuration_url=url,
             **({"suggested_area": area.name} if area else {}),
         )
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        if self.registry_entry:  # after a new entity id, Home Assistant adds it again with the name from the start
+            async_suggest_entity_id(self.hass, self.registry_entry, self.coordinator.key, self.coordinator.stop["name"])
 
 
 class MinuteTickerMixin:

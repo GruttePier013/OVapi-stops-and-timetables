@@ -34,6 +34,7 @@ from .coordinator import DutchBusConfigEntry, DutchBusData, StopCoordinator, dea
 from .defaults import get_protection
 from .groups import async_group_stops, async_update_titles, stops_of_removed_groups
 from .health import get_health, get_trigger_log
+from .names import async_follow_device_names, async_take_device_names
 from .proximity import ProximityTracker
 from .recorder_hint import async_check_recorder
 from .services import async_register_services
@@ -117,6 +118,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: DutchBusConfigEntry) -> 
     api.on_tls_change = _make_tls_handler(hass)
     for issue in (ISSUE_API_PAUSED, ISSUE_OVAPI_INSECURE, ISSUE_OVAPI_TLS_FAILED):
         ir.async_delete_issue(hass, DOMAIN, issue)  # fresh state after a reload
+    async_take_device_names(hass, entry)  # renamed while the integration was not loaded
     stops = get_stops(entry)
     texts = Texts(await translation.async_get_translations(hass, hass.config.language, "exceptions", [DOMAIN]))
 
@@ -168,6 +170,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: DutchBusConfigEntry) -> 
     entry.runtime_data.tracker = tracker
     entry.async_on_unload(tracker.async_start())
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
+    entry.async_on_unload(async_follow_device_names(hass, entry))
     entry.async_on_unload(async_setup_assist(hass))  # 'when does the bus leave?' (one entry per installation)
     # Someone already near a stop that did not refresh above: refresh it now, as if they just arrived
     near = [c for c in coordinators.values() if c not in in_use and c.refresh_on_approach and c.nearby]
