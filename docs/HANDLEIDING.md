@@ -122,7 +122,8 @@ Tijdens het toevoegen laat een lijn bovenaan zien waar je bent: *Setup → Halte
 4. **Kies je haltes.** Elke rijrichting is een eigen halte. Je ziet er maximaal 25.
    Een **drukke halte** (5 lijnen of meer) staat er per richting, met de nachtlijnen apart: *Voorbeeldlaan, richting Noordstad*.
    Vink de richtingen aan die je nodig hebt; samen worden ze één halte, en het volgende scherm toont alleen hun lijnen. Lijnen
-   horen bij elkaar als ze langs een plaats komen waar een lijn van deze halte eindigt. Richtingen met één lijn staan samen.
+   horen bij elkaar als ze stoppen in een plaats waar een lijn van deze halte eindigt. Richtingen met één lijn staan samen.
+   Bij lijnen die in de plaats zelf blijven, zie je hun eindbestemmingen.
    De naam volgt uit je keuze: *Voorbeeldlaan naar Noordstad*, of *Voorbeeldlaan naar Noordstad e.a.* bij meer richtingen. Er wordt standaard binnen 500 m
    gezocht (de cirkel op de kaart). Niets gevonden? Dan kun je op hetzelfde scherm nog eens zoeken met een twee keer zo grote
    afstand, die je zelf kunt aanpassen.

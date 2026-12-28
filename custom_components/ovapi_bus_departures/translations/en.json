@@ -1421,17 +1421,14 @@
     "flow_choose_lines_rest": {
       "message": "The other stops keep all their lines."
     },
-    "flow_direction_towards": {
-      "message": "towards {town}"
+    "flow_towards_some": {
+      "message": "towards {destination} + more"
     },
-    "flow_direction_within": {
-      "message": "within {town}"
-    },
-    "flow_direction_other": {
-      "message": "other lines"
-    },
-    "flow_direction_night": {
+    "flow_night_lines": {
       "message": "night lines"
+    },
+    "flow_other_lines": {
+      "message": "other lines"
     },
     "flow_and_more": {
       "message": "{name} + more"

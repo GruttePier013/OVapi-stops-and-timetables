@@ -917,6 +917,7 @@ class DutchBusApi:
                 "line_modes": {},
                 "planned": {},  # the other lines of the timetable, next to those that depart now
                 "towards": {},  # every line of the stop, with its destination
+                "busiest": [],  # the lines in the timetable, the one with the most journeys first
                 "via": {},  # line -> the other towns on its way, as far as the timetable knows it
                 "mode": q["mode"],
                 "usual": False,  # True when the lines come from the timetable
@@ -935,6 +936,7 @@ class DutchBusApi:
                 c["lines"] = sort_lines({x["line"]: _line_text(x) for x in usual})
                 c["line_modes"] = {x["line"]: x["mode"] for x in usual}
                 c["towards"] = sort_lines({x["line"]: x["destination"] for x in usual})
+                c["busiest"] = [x["line"] for x in usual]
                 c["via"] = {x["line"]: x["via"] for x in usual if "via" in x} if c["quay"] else {}
                 c["destination"] = usual[0]["destination"] if c["quay"] else ""  # typed codes can be both directions
                 c["usual"] = c["in_use"] = True

@@ -172,7 +172,8 @@ While you add a stop, a progress line shows where you are: *Setup → Stop → S
 4. **Choose your stops.** Every direction is its own stop. At most 25 are listed.
    A **busy stop** (5 lines or more) is listed per direction, with the night lines apart: *Voorbeeldlaan, towards Noordstad*.
    Tick the directions you need; together they become one stop, and the next screen only has their lines. Lines go the same
-   way when they pass a town where one of the lines of the stop ends. Directions with one line are together. The name follows
+   way when they stop in a town where one of the lines of the stop ends. Directions with one line are together. Lines that
+   stay in town are listed by where they end. The name follows
    from what you choose: *Voorbeeldlaan to Noordstad*, or *Voorbeeldlaan to Noordstad + more* for several directions. Searching covers 500 m by
    default (the circle on the map). No stop found? The screen offers to search again twice as far; you can change that
    distance.

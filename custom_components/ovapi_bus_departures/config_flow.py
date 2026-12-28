@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from collections import Counter
 from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING, Any, cast
 
@@ -79,7 +80,7 @@ from .const import (
     PREVIEW_MAX_STOPS,
 )
 from .defaults import get_defaults, get_protection
-from .directions import BUSY_LINES, SEVERAL, TOWARDS, Direction, compact, directions, is_night
+from .directions import BUSY_LINES, NIGHT, SEVERAL, TOWARDS, Direction, compact, directions, is_night
 from .groups import province_at
 from .language import async_screen_language
 from .names import async_forget_device_name
@@ -369,15 +370,42 @@ class StopFlowMixin(_FlowBase):
         ways = compact(self._directions(c))
         return [(f"{c['id']} {way.kind} {way.town}".strip(), way) for way in ways] if len(ways) > 1 else [(c["id"], None)]
 
-    def _direction_name(self, name: str, c: dict[str, Any], direction: Direction) -> str:
-        """'Markt, towards Noordstad': our script puts what comes after the name in bold."""
-        kind, town = direction.kind, direction.town or c.get("town") or ""
-        if kind == SEVERAL:
-            kind, towns = TOWARDS, town.split(", ")
-            town = ", ".join(towns[:SHOWN_DIRECTIONS])
-            if len(towns) > SHOWN_DIRECTIONS:
-                town = self._t("flow_and_more", name=town)
-        return f"{name}, {self._t(f'flow_direction_{kind}', town=town)}"
+    def _towards(self, c: dict[str, Any], way: Direction | None = None) -> str:
+        """'towards Noordstad, Zuidstad': where the lines of a stop go, or those of one direction; '' if not known.
+
+        First what the other stops with this name do not have: that shows which side of the street it is.
+        """
+        if way and way.kind in (TOWARDS, SEVERAL):
+            names = way.town.split(", ")
+        else:
+            names = self._goes_to(c, way.lines if way else ()) or [x for x in (c.get("destination"),) if x and not way]
+            twins = [x for x in self._candidates if x is not c and (x["name"], x["town"]) == (c["name"], c["town"])]
+            elsewhere = {name for x in twins for name in (*x["towards"].values(), *self._goes_to(x))}
+            names.sort(key=lambda name: name in elsewhere)
+        text = ""
+        if names:
+            some = "flow_towards_some" if len(names) > SHOWN_DIRECTIONS else "flow_towards"
+            text = self._t(some, destination=", ".join(names[:SHOWN_DIRECTIONS]))
+        if way and way.kind == NIGHT:
+            return f"{self._t('flow_night_lines')} {text}".strip()
+        return text or (self._t("flow_other_lines") if way else "")
+
+    def _titles(self) -> dict[str, tuple[str, str, str]]:
+        """(name, where it goes, compass direction) of everything that can be chosen, the same on every screen.
+
+        The compass direction is only there when the rest does not tell two of them apart.
+        """
+        towns = {c["town"] for c in self._candidates if c.get("town")}
+        found = {}
+        for c in self._candidates:
+            name = c["name"] + (f" ({c['town']})" if len(towns) > 1 and c.get("town") else "")
+            for value, way in self._parts(c):
+                found[value] = name, self._towards(c, way), self._side(c.get("bearing"), arrow=True)
+        same = Counter((name, towards) for name, towards, _side in found.values())
+        return {
+            value: (name, towards, side if same[name, towards] > 1 or not towards else "")
+            for value, (name, towards, side) in found.items()
+        }
 
     def _offered(self, c: dict[str, Any]) -> list[str]:
         """The lines of the chosen directions, or all lines."""
@@ -417,6 +445,7 @@ class StopFlowMixin(_FlowBase):
         """
         lines = lines or list(c["towards"])
         lines = [line for line in lines if not is_night(line)] or list(lines)
+        lines.sort(key=lambda line: c["busiest"].index(line) if line in c["busiest"] else len(c["busiest"]))
         if len(lines) == 1:
             return [to] if (to := c["towards"].get(lines[0])) else []
         ways = [(d, [line for line in d.lines if line in lines]) for d in self._directions(c)]
@@ -437,20 +466,6 @@ class StopFlowMixin(_FlowBase):
         if c.get("destination") and towards and c["destination"] not in towards:
             return {**c, "destination": towards[0]}  # none of the chosen lines goes where the name says
         return c
-
-    def _towards_text(self, c: dict[str, Any]) -> str:
-        """'towards Noordstad, Zuidstad, Weststad + more' for a busy stop, '' when one destination says it all.
-
-        First what the other stops with this name do not have: that shows which side of the street it is.
-        """
-        if len(c["towards"]) < BUSY_LINES or len(names := self._goes_to(c)) < 2:
-            return ""
-        twins = [x for x in self._candidates if x is not c and (x["name"], x["town"]) == (c["name"], c["town"])]
-        elsewhere = {name for x in twins for name in self._goes_to(x)}
-        names.sort(key=lambda name: name in elsewhere)
-        shown = ", ".join(names[:SHOWN_DIRECTIONS])
-        more = len(names) > SHOWN_DIRECTIONS
-        return self._t("flow_towards", destination=self._t("flow_and_more", name=shown) if more else shown)
 
     def _side(self, bearing: float | None, arrow: bool = False) -> str:
         """'ZW' or 'ZW ↙': the compass direction, to tell two sides of a street apart; empty if unknown."""
@@ -757,6 +772,7 @@ class StopFlowMixin(_FlowBase):
             "planned": {},
             "towards": {},
             "via": {},
+            "busiest": [],
             "mode": "bus",
             "usual": False,
             "in_use": None,
@@ -867,18 +883,12 @@ class StopFlowMixin(_FlowBase):
     # ------------------------------------------------------------ results
     def _labels(self) -> dict[str, str]:
         """'Neude, richting Utrecht CS · lijn 🚌 2 🚌 350' per stop, and per direction of a busy one."""
-        towns = {c["town"] for c in self._candidates if c.get("town")}
+        titles = self._titles()
 
-        names = {c["id"]: c["name"] + (f" ({c['town']})" if len(towns) > 1 and c.get("town") else "") for c in self._candidates}
-        parts = [(value, c, way) for c in self._candidates for value, way in self._parts(c)]
-        titles = [self._direction_name(names[c["id"]], c, way) if way else "" for _value, c, way in parts]
-
-        def label(c: dict[str, Any], way: Direction | None, title: str, compass: bool) -> str:
-            text = title or names[c["id"]]
-            to = (self._goes_to(c) or [""])[0] if len(c["towards"]) >= BUSY_LINES else c.get("destination")
-            if not way and (towards := self._towards_text(c) or (self._t("flow_towards", destination=to) if to else "")):
-                text += f", {towards}"
-            if (compass or not (way or c.get("destination"))) and (side := self._side(c.get("bearing"), arrow=True)):
+        def label(value: str, c: dict[str, Any], way: Direction | None) -> str:
+            name, towards, side = titles[value]
+            text = f"{name}, {towards}" if towards else name
+            if side:
                 text += f" · {side}"
             if c["side"] and self._platform:
                 text += f" · {self._t('flow_platform', platform=c['side'])}"
@@ -896,16 +906,13 @@ class StopFlowMixin(_FlowBase):
                 return f"{text} · {self._t('flow_unused')}"
             return f"{text} · {self._t('flow_no_departures' if c['checked'] else 'flow_lines_later')}"
 
-        plain = [label(c, way, title, bool(way) and titles.count(title) > 1) for (_v, c, way), title in zip(parts, titles, strict=True)]
-        out = {
-            value: text if way else label(c, way, title, plain.count(text) > 1)
-            for (value, c, way), title, text in zip(parts, titles, plain, strict=True)
-        }
+        parts = {value: (c, way) for c in self._candidates for value, way in self._parts(c)}
+        out = {value: label(value, *part) for value, part in parts.items()}
         taken = list(out.values())
-        sides = {
-            value: self._t("flow_platform", platform=c["side"]) if c["side"] else f"NDOV {c['id']}" for value, c, _way in parts
-        }
-        return {value: f"{text} · {sides[value]}" if taken.count(text) > 1 else text for value, text in out.items()}
+        for value, (c, _way) in parts.items():
+            if taken.count(out[value]) > 1:
+                out[value] += f" · {self._t('flow_platform', platform=c['side']) if c['side'] else 'NDOV ' + c['id']}"
+        return out
 
     def _hidden(self) -> str:
         """The chosen stops that OVapi does not know, the nearest first; a row for those with the same name."""
@@ -1017,12 +1024,19 @@ class StopFlowMixin(_FlowBase):
                 self._line_choice = {**self._line_choice, c["id"]: [] if len(lines) == len(c["towards"]) else lines}
             if not errors:
                 return await self.async_step_refresh()
+        titles = self._titles()
+
+        def heading(value: str) -> str:
+            name, towards, side = titles[value]
+            name += f" ({side})" if side else ""
+            return f"{name}, {towards}" if towards else name
+
         fields: dict[Any, Any] = {}
         for n, c in enumerate(stops, 1):
             offered = self._offered(c)
             options = [
-                {"value": line, "label": (f"{self._direction_name(c['name'], c, way)}: " if way else "") + self._line_text(c, line)}
-                for _value, way in self._parts(c)
+                {"value": line, "label": f"{heading(value)}: {self._line_text(c, line)}"}
+                for value, way in self._parts(c)
                 for line in (way.lines if way else offered)
                 if line in offered
             ]
@@ -1042,7 +1056,7 @@ class StopFlowMixin(_FlowBase):
             fields,
             errors,
             last_step=False,
-            intro=view.info(intro) + (f"\n\n**{_md(names[0])}**" if len(self._parts(stops[0])) == len(stops) == 1 else ""),
+            intro=view.info(intro),  # the name of the stop is above its lines
             **{f"stop_{n}": name for n, name in enumerate(names, 1)},
         )
 
@@ -1055,7 +1069,7 @@ class StopFlowMixin(_FlowBase):
 
     def _stop_names(self, stops: list[dict[str, Any]]) -> list[str]:
         """The names, with the compass direction where that tells two sides of a street apart."""
-        names = [self._stop_name({**c, "destination": ""} if self._towards_text(c) else c) for c in stops]
+        names = [self._stop_name({**c, "destination": ""} if len(c["towards"]) >= BUSY_LINES else c) for c in stops]
         sides = [self._side(c.get("bearing"), arrow=True) for c in stops]
         return [f"{n} ({side})" if side and names.count(n) > 1 else n for n, side in zip(names, sides, strict=True)]
 

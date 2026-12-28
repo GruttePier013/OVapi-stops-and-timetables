@@ -424,11 +424,13 @@ async def test_choose_the_lines_while_adding(hass, ready, first):
     await f.send(stops=[MAIN])
     assert f.r["step_id"] == "lines" and "nl_3.svg" in f.r["description_placeholders"]["stepper"]
     options = {o["value"]: o["label"] for o in f.fields()["lines"].config["options"]}
-    assert options == {
+    way = "Voorbeeldlaan, richting Station Centraal, Voorbeeldstad, Voorbeeldstad Centrum: "
+    assert {line: label.removeprefix(way) for line, label in options.items()} == {
         "34": "🚌\u00a034 → Voorbeeldstad", "73": "🚌\u00a073 → Voorbeeldstad Centrum", "74": "🚌\u00a074 → Station Centraal",
     }
     assert f.default("lines") == ["34", "73", "74"]  # all of them, as when editing a stop
-    assert "**Voorbeeldstad, Voorbeeldlaan naar Station Centraal**" in f.r["description_placeholders"]["intro"]
+    assert all(label.startswith(way) for label in options.values())  # the name is above the lines, only there
+    assert "**" not in f.r["description_placeholders"]["intro"]
     await f.send(lines=[])
     assert f.r["step_id"] == "lines" and f.r["errors"] == {"base": "no_lines"}
     await f.send(lines=["73"])
@@ -464,7 +466,9 @@ async def test_lines_per_stop_and_all_of_them_is_no_filter(hass, ready):
     names = {f.r["description_placeholders"][k] for k in ("stop_1", "stop_2")}
     assert names == {"Voorbeeldstad, Voorbeeldlaan to Station Centraal", "Voorbeeldstad, Voorbeeldlaan to Noordstad"}
     second = [o["label"] for o in f.fields("stop_2")["lines"].config["options"]]
-    assert second == ["🚌\u00a08 → Zuidstad · timetable", "🚌\u00a074 → Noordstad"]
+    assert second == [
+        f"Voorbeeldlaan, towards Noordstad, Zuidstad: {line}" for line in ("🚌\u00a08 → Zuidstad · timetable", "🚌\u00a074 → Noordstad")
+    ]
     await f.send(stop_1={"lines": ["34", "73", "74"]}, stop_2={"lines": ["74"]})
     r = await f.send(use="routine", more={})
     assert {s["tpc_codes"][0]: s["lines"] for s in r["data"]["stops"]} == {MAIN: [], OTHER: ["74"]}

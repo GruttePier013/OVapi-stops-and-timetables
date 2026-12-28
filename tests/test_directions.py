@@ -130,9 +130,10 @@ async def test_a_busy_stop_is_listed_per_direction(choose):
     assert list(main) == [OOSTSTAD, SINGLE, WITHIN, NIGHT]
     assert main[OOSTSTAD] == "Voorbeeldlaan, richting Ooststad · 🚌 toegewezen buslijnen 73, 74, 350"
     assert main[SINGLE] == "Voorbeeldlaan, richting Duinen, Noorddorp · 🚌 toegewezen buslijnen 55, 77"
-    # both sides of the street have lines that stay in town: the compass tells them apart
-    assert main[WITHIN].startswith("Voorbeeldlaan, binnen Voorbeeldstad · ZW ") and main[WITHIN].endswith(" 2, 5")
-    assert main[NIGHT] == "Voorbeeldlaan, nachtlijnen · 🚌 toegewezen buslijnen N8, N20"
+    # lines that stay in town: where they end tells both sides of the street apart, without a compass direction
+    assert main[WITHIN] == "Voorbeeldlaan, richting Museum, Oostwijk · 🚌 toegewezen buslijnen 2, 5"
+    assert "Voorbeeldlaan, richting Voorbeeldstad CS, Westwijk · 🚌 toegewezen buslijnen 5, 55, 350" in found.values()
+    assert main[NIGHT] == "Voorbeeldlaan, nachtlijnen richting Verweg, Westhaven · 🚌 toegewezen buslijnen N8, N20"
     assert found[f"{OTHER} towards Zuidstad"].endswith("buslijnen 74, 77")
     assert choose.default("stops") == []
 
@@ -215,10 +216,10 @@ async def test_a_busy_stop_without_known_ways(hass, ready, monkeypatch):  # noqa
     f = await install(hass)
     f.stop_at_lines = True
     await f.send(query="", more=more())
-    assert labels(f, "stops")[MAIN].startswith("Voorbeeldlaan, richting Museum, Oostwijk, Duinen e.a. · ")
+    assert labels(f, "stops")[MAIN].startswith("Voorbeeldlaan, richting o.a. Museum, Oostwijk, Duinen · ZW ↙ · ")  # the same on both sides
     await _chosen(f, MAIN)
-    assert labels(f)["2"].startswith("🚌") and list(labels(f)) == list(TOWARDS)
-    assert "**Voorbeeldstad, Voorbeeldlaan**" in f.r["description_placeholders"]["intro"]
+    assert labels(f)["2"].startswith("Voorbeeldlaan (ZW ↙), richting o.a. Museum, Oostwijk, Duinen: 🚌")
+    assert list(labels(f)) == list(TOWARDS)
     await f.send(lines=["73", "74"])
     r = await f.send(use="routine", more={})
     assert r["data"]["stops"][0]["name"] == "Voorbeeldstad, Voorbeeldlaan naar Ooststad e.a."

@@ -1421,17 +1421,14 @@
     "flow_choose_lines_rest": {
       "message": "Bij de overige haltes blijven alle lijnen aan."
     },
-    "flow_direction_towards": {
-      "message": "richting {town}"
+    "flow_towards_some": {
+      "message": "richting o.a. {destination}"
     },
-    "flow_direction_within": {
-      "message": "binnen {town}"
-    },
-    "flow_direction_other": {
-      "message": "overige lijnen"
-    },
-    "flow_direction_night": {
+    "flow_night_lines": {
       "message": "nachtlijnen"
+    },
+    "flow_other_lines": {
+      "message": "overige lijnen"
     },
     "flow_and_more": {
       "message": "{name} e.a."
