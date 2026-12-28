@@ -441,11 +441,15 @@ def line_options(departures: Iterable[dict[str, Any]]) -> dict[str, str]:
 
 
 def sort_lines(options: dict[str, str]) -> dict[str, str]:
-    """Lijnnummers numeriek sorteren (34, 73, 74, 350), daarna letters (N74)."""
-    def key(item: str) -> tuple[int, Any]:
-        return (0, int(item)) if _is_number(item) else (1, item)
+    """Lijnnummers numeriek sorteren (34, 73, 74, 350), daarna letters (N8, N74)."""
+    return {k: options[k] for k in sorted(options, key=_line_order)}
 
-    return {k: options[k] for k in sorted(options, key=key)}
+
+def _line_order(line: str) -> tuple[int, str, int, str]:
+    """Numbers first; with letters in front the number counts as well: N8 comes before N20."""
+    letters = line.rstrip("0123456789")
+    number = line[len(letters) :]
+    return int(bool(letters)), letters, int(number) if _is_number(number) else -1, line
 
 
 def parse_coordinates(text: str | None) -> tuple[float, float] | None:
@@ -462,8 +466,8 @@ def parse_coordinates(text: str | None) -> tuple[float, float] | None:
 
 
 def sorted_lines(lines: Iterable[str]) -> list[str]:
-    """Unieke lijnnummers, numeriek gesorteerd (34, 73, 350), daarna letters (N74)."""
-    return sorted(set(lines), key=lambda x: (0, int(x), x) if _is_number(x) else (1, 0, x))
+    """Unieke lijnnummers, numeriek gesorteerd (34, 73, 350), daarna letters (N8, N74)."""
+    return sorted(set(lines), key=_line_order)
 
 
 def main_destination(view: list[dict[str, Any]]) -> str:

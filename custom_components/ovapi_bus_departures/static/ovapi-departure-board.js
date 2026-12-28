@@ -41,6 +41,7 @@ const OVAPI_TEXTS = {
     no_entity: "Choose the Departures sensor of a stop (entity)",
     late: "+{n}",
     back: "Click an earlier step to go back",
+    all_lines: "All lines",
     legend: "Legend",
     legend_live: "Live times, vehicles with GPS",
     legend_plan: "Timetable",
@@ -83,6 +84,7 @@ const OVAPI_TEXTS = {
     no_entity: "Kies de sensor Vertrektijden van een halte (entity)",
     late: "+{n}",
     back: "Klik op een eerdere stap om terug te gaan",
+    all_lines: "Alle lijnen",
     legend: "Legenda",
     legend_live: "Actuele tijden, voertuigen met gps",
     legend_plan: "Dienstregeling",
@@ -601,11 +603,28 @@ const OVAPI_CHOICE_STYLE = `
   .checkbox-list:has(.ovapi-pick) { display: flex; flex-wrap: wrap; } /* the lines of a stop: small ones next to each other */
   ha-checkbox:has(.ovapi-pick) { margin: 0 8px 8px 0; min-height: 0; max-width: 100%; box-sizing: border-box; }
   ha-checkbox:has(.ovapi-pick)::part(base) { padding: 7px 12px 7px 10px; }
-  .ovapi-pick { display: flex; align-items: center; gap: 8px; padding-left: 0; font-size: 13px; }
+  .ovapi-direction {
+    display: flex; align-items: center; gap: 8px; flex: 1 0 100%; box-sizing: border-box; margin: 4px 0 6px; padding: 3px 0 3px 10px;
+    border: 0; border-radius: 8px; background: none; cursor: pointer; text-align: left; font: inherit; font-size: 16px; line-height: 22px;
+    color: var(--primary-text-color);
+  }
+  .ovapi-direction:hover { background: color-mix(in srgb, var(--primary-text-color) 6%, transparent); }
+  .ovapi-direction:focus-visible { outline: 2px solid var(--primary-color); }
+  .ovapi-direction b { font-weight: 500; }
+  .ovapi-direction small { font-size: 14px; color: var(--secondary-text-color); }
+  .ovapi-direction ha-icon { --mdc-icon-size: 22px; display: inline-flex; color: var(--primary-color); }
+  .ovapi-direction[aria-checked="false"] ha-icon { color: var(--secondary-text-color); }
+  .ovapi-all { margin-top: 0; padding-bottom: 8px; border-radius: 0; border-bottom: 1px solid var(--divider-color); }
+  .ovapi-pick { display: flex; align-items: center; gap: 8px; padding-left: 0; font-size: 15px; }
+  .ovapi-stop { font-size: 16px; line-height: 22px; }
+  .ovapi-stop small { margin-top: 6px; font-size: 14px; line-height: 18px; }
+  .ovapi-stop .ovapi-line, .ovapi-pick .ovapi-line { font-size: 14px; line-height: 18px; }
+  .ovapi-stop .ovapi-line ha-icon, .ovapi-pick .ovapi-line ha-icon { --mdc-icon-size: 16px; }
   ha-checkbox:has(.ovapi-pick):not(.ovapi-on) .ovapi-pick { opacity: 0.55; }`;
 const OVAPI_MODES = { "🚌": "bus", "🚋": "tram", "🚇": "metro", "⛴️": "boat" };
 const OVAPI_LINE = /(🚌|🚋|🚇|⛴️)\u00a0(\S+)/gu;
-const OVAPI_PICK = /^(🚌|🚋|🚇|⛴️)\u00a0(\S+)(?: → (.+?))?( · [^·]+)?$/u;
+const OVAPI_PICK = /^(?:(.+): )?(🚌|🚋|🚇|⛴️)\u00a0(\S+)(?: → (.+?))?( · [^·]+)?$/u; // [1]: the direction, at a busy stop
+const OVAPI_TOWARDS = /^(.+?, )((?:richting|towards|overige lijnen|other lines|nachtlijnen|night lines)(?: .+)?)$/; // the name of a stop, and where its lines go: that is in bold
 const OVAPI_PLANNED = /^(🚌|🚋|🚇|⛴️) (.+?) (\S+(?:, \S+)*)$/u;
 
 function ovapiElement(tag, className, ...content) {
@@ -643,13 +662,62 @@ function ovapiShowTip(chip, planned) {
   tip.style.top = `${at.top - tip.offsetHeight - 6}px`;
 }
 
-/* '🚌 74 → Station · timetable', a line to choose: its chip with the destination; null: this is no line. */
+/* 'Markt, towards Noordstad: 🚌 74 → Station · timetable', a line to choose: its chip with the destination; null: this is no line. */
 function ovapiPick(text) {
   const found = text.match(OVAPI_PICK);
-  return found && ovapiElement("span", "ovapi-choice ovapi-pick", ovapiLine(OVAPI_MODES[found[1]], found[2], Boolean(found[4])), found[3] || "");
+  return found && ovapiElement("span", "ovapi-choice ovapi-pick", ovapiLine(OVAPI_MODES[found[2]], found[3], Boolean(found[5])), found[4] || "");
 }
 
-/* 'Markt → Station · line 🚌 2 🚌 350' or 'Daily routine: to work' as [name, ...what goes below it]; null: leave it as it is. */
+/*
+ * The lines of a busy stop per direction: a row above each group that turns all its lines on or off, and one for all of
+ * them on top. Home Assistant only knows one list, so the rows are put between its choices.
+ */
+function ovapiShowDirections(list, alone) {
+  const choices = [...(list.shadowRoot?.querySelectorAll("ha-checkbox") || [])];
+  const options = (list.selector?.select?.options || []).map((o) => ({ value: o.value, direction: o.label?.match(OVAPI_PICK)?.[1] }));
+  const directions = [...new Set(options.map((o) => o.direction))];
+  if (!directions[0] || choices.length !== options.length) {
+    for (const row of list.shadowRoot?.querySelectorAll(".ovapi-direction") || []) row.remove();
+    return;
+  }
+  const row = (before, className, text, lines) => {
+    let ours = before.previousElementSibling;
+    if (!ours?.classList.contains(className)) {
+      ours = ovapiElement("button", `ovapi-direction ${className}`, ovapiElement("ha-icon", ""), ovapiElement("span", ""), ovapiElement("small", ""));
+      ours.type = "button";
+      ours.setAttribute("role", "checkbox");
+      ours.addEventListener("click", () => {
+        const { all, lines: own } = ours.ovapiShown;
+        const kept = (list.value || []).filter((line) => !own.includes(line));
+        const on = all ? kept : [...kept, ...own];
+        ovapiSetField(list, options.map((o) => o.value).filter((line) => on.includes(line)));
+      });
+      before.before(ours);
+    }
+    const on = lines.filter((line) => (list.value || []).includes(line)).length;
+    const state = on === lines.length ? "true" : on ? "mixed" : "false";
+    const shown = `${text}|${on}|${lines.length}`;
+    ours.ovapiShown = { all: state === "true", lines };
+    if (ours.dataset.shown === shown) return ours;
+    ours.dataset.shown = shown;
+    ours.setAttribute("aria-checked", state);
+    ours.children[0].setAttribute("icon", { true: "mdi:checkbox-marked", mixed: "mdi:minus-box", false: "mdi:checkbox-blank-outline" }[state]);
+    const [, name, towards] = text.match(OVAPI_TOWARDS) || [null, "", text]; // as in the list of found stops
+    ours.children[1].replaceChildren(name, ovapiElement("b", "", towards));
+    ours.children[2].textContent = on === lines.length ? `${lines.length}` : `${on}/${lines.length}`;
+    return ours;
+  };
+  const used = new Set();
+  directions.forEach((direction, n) => {
+    const own = options.filter((o) => o.direction === direction).map((o) => o.value);
+    const first = row(choices[options.findIndex((o) => o.direction === direction)], "ovapi-one", direction, own);
+    used.add(first);
+    if (!n && alone && directions.length > 1) used.add(row(first, "ovapi-all", ovapiTexts().all_lines, options.map((o) => o.value)));
+  });
+  for (const old of list.shadowRoot.querySelectorAll(".ovapi-direction")) if (!used.has(old)) old.remove();
+}
+
+/* 'Markt, towards Station · line 🚌 2 🚌 350' or 'Daily routine: to work' as [name, ...what goes below it]; null: leave it as it is. */
 function ovapiParts(text) {
   if (!text.includes(" · ")) {
     const at = text.indexOf(": ");
@@ -697,6 +765,20 @@ function ovapiTidyEdit(dialog, shown) {
   ovapiAddStyle((name?.shadowRoot || name)?.querySelector("ha-input"), OVAPI_NAME_STYLE);
 }
 
+/* The lines of several stops: each has its name above its lines, so the title of the section would say it twice. */
+function ovapiTidyStops(dialog) {
+  const tidy = (root) => {
+    for (const el of root.querySelectorAll("*")) {
+      if (el.localName === "ha-form-expandable" && /^stop_\d+$/.test(el.schema?.name)) {
+        if (!ovapiFind(el.shadowRoot, (x) => x.classList.contains("ovapi-direction"))) continue;
+        ovapiAddStyle(el, ".content { padding: 0 !important; }");
+        ovapiAddStyle(el.shadowRoot.querySelector("ha-expansion-panel"), ".top { display: none !important; } :host([outlined]) { border: 0 !important; }");
+      } else if (el.shadowRoot) tidy(el.shadowRoot);
+    }
+  };
+  tidy(dialog.shadowRoot);
+}
+
 function ovapiShowChoices(dialog, shown) {
   const found = [];
   const collect = (root) => {
@@ -717,13 +799,17 @@ function ovapiShowChoices(dialog, shown) {
       ours = ovapiPick(text);
       const parts = ours ? null : ovapiParts(text);
       if (!ours && !parts) continue;
-      ours ||= ovapiElement("span", "ovapi-choice", ovapiElement("b", "", parts[0]), ovapiElement("small", "", ...parts.slice(1)));
+      const stop = parts?.[0].match(OVAPI_TOWARDS);
+      const title = stop ? [stop[1], ovapiElement("b", "", stop[2])] : [ovapiElement("b", "", parts?.[0] || "")];
+      ours ||= ovapiElement("span", `ovapi-choice${stop ? " ovapi-stop" : ""}`, ...title, ovapiElement("small", "", ...parts.slice(1)));
       ours.setAttribute("aria-hidden", "true"); // the text of Home Assistant is still there
       ours.ovapiText = text;
       ovapiAddStyle(list, OVAPI_CHOICE_STYLE + OVAPI_LINE_STYLE);
       choice.append(ours);
     }
+    ovapiShowDirections(list, found.length === 1);
   }
+  ovapiTidyStops(dialog);
   if (found.some((list) => list.shadowRoot?.querySelector(".ovapi-line"))) ovapiShowLegend(shown);
   ovapiShowHidden(dialog);
 }

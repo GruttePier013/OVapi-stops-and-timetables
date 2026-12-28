@@ -169,7 +169,12 @@ While you add a stop, a progress line shows where you are: *Setup → Stop → S
 3. **Add a stop.** The field holds the address of your Home Assistant home; just search, or type another address,
    a stop name (`Neude, Utrecht`), a station with its platform (`Utrecht Centraal perron C`) or a TPC code. *Choose on the map*: the pin follows the
    address you type, and moving the pin fills in its address. Drag the edge of the circle to search closer or further. *More options*: transport, get the stop file again.
-4. **Choose your stops.** Every direction is its own stop. At most 25 are listed. Searching covers 500 m by
+4. **Choose your stops.** Every direction is its own stop. At most 25 are listed.
+   A **busy stop** (5 lines or more) is listed per direction, with the night lines apart: *Voorbeeldlaan, towards Noordstad*.
+   Tick the directions you need; together they become one stop, and the next screen only has their lines. Lines go the same
+   way when they stop in a town where one of the lines of the stop ends. Directions with one line are together. Lines that
+   stay in town are listed by where they end. The name follows
+   from what you choose: *Voorbeeldlaan to Noordstad*, or *Voorbeeldlaan to Noordstad + more* for several directions. Searching covers 500 m by
    default (the circle on the map). No stop found? The screen offers to search again twice as far; you can change that
    distance.
    No lines in the timetable and no live departures? Then you get a warning that the stop seems not in use, with the
@@ -177,7 +182,7 @@ While you add a stop, a progress line shows where you are: *Setup → Stop → S
    Every type of transport has its own colour. The lines come from the timetable, so the first search in a new area takes
    longer. OVapi is only asked about the stops you choose, in one request. Does it not know a stop? Then you can choose
    another one, and that stop moves to *Not shown* at the bottom.
-5. **Which lines do you want to see?** One label per line, with its destination, for every stop you chose. All lines are on;
+5. **Which lines do you want to see?** One label per line, with its destination, for the stops and directions you chose. All lines are on;
    click away the ones you do not want. A filled label has live times now, one with only a frame comes from the timetable
    (*Legend*). A stop with one line skips this. With all lines on, a line that is added later shows up by itself.
 6. **What do you use this stop for?** One choice sets all its refresh settings:

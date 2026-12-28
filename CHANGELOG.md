@@ -7,6 +7,7 @@
 - New step while adding a stop: choose which lines you want to see, with a label per line.
 - Searching for a station or platform (`Utrecht Centraal perron C`) finds its stops and no longer ends up in another town.
 - Renaming the device of a stop now renames the stop everywhere, and *Recreate entity IDs* uses that name.
+- Busy stops (5 lines or more) are listed per direction. You only see the lines of the directions you choose, and the name of the stop follows from them.
 
 ## [2.0.1]
 

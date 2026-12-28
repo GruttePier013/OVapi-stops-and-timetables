@@ -1416,10 +1416,22 @@
       "message": "Kies uit de resultaten de haltes die je wilt opslaan."
     },
     "flow_choose_lines": {
-      "message": "Alle lijnen staan aan. Klik de lijnen weg die je niet wilt zien; aanpassen kan later bij Halte bewerken."
+      "message": "Selecteer welke lijnen je wilt volgen. Aanpassen kan via instellingen > Halte bewerken."
     },
     "flow_choose_lines_rest": {
       "message": "Bij de overige haltes blijven alle lijnen aan."
+    },
+    "flow_towards_some": {
+      "message": "richting o.a. {destination}"
+    },
+    "flow_night_lines": {
+      "message": "nachtlijnen"
+    },
+    "flow_other_lines": {
+      "message": "overige lijnen"
+    },
+    "flow_and_more": {
+      "message": "{name} e.a."
     },
     "flow_timetable": {
       "message": "dienstregeling"

@@ -38,7 +38,7 @@ def plan(hass, aioclient_mock):
         aioclient_mock.get(re.compile(r"https://v0\.ovapi\.nl/tpc/.*"), json=payload)
         aioclient_mock.get(re.compile(r"https?://data\.ndovloket\.nl/.*"), status=503)
         usual = get_api(hass).usual
-        area = {"file": "f", "quays": [CODE], "lines": {CODE: [[line, mode, to] for line, mode, to in dict.fromkeys((r[1], r[2], r[3]) for r in rows)]}, "times": {CODE: rows}, "from": TUE.isoformat(), "read": 0}
+        area = {"file": "f", "quays": [CODE], "lines": {CODE: [[line, mode, to] for line, mode, to in dict.fromkeys((r[1], r[2], r[3]) for r in rows)]}, "times": {CODE: rows}, "from": TUE.isoformat(), "read": 0, "towns": []}
         usual._data = {
             "version": 1, "links": {CODE: [[CODE, "ARR"]]}, "linked": 9e9, "operators": {"ARR": {"checked": 9e9, "areas": {"A": area}}},
         }
@@ -315,6 +315,10 @@ async def test_when_a_file_is_read_again(hass, plan, freezer):
     assert not usual._unread({CODE})  # searching needs no times
     usual._asked, area["times"], area["from"] = {CODE}, {CODE: []}, "2026-08-25"
     assert usual._unread({CODE})  # the days run out
+    area["from"] = TUE.isoformat()
+    assert not usual._unread({CODE})
+    del area["towns"]  # made by an earlier version: the times stay in use until the file was read again
+    assert usual._unread({CODE}) and usual.known([CODE])
     area["file"], area["read"] = "NeTEx_ARR_A_20261213_20261213_1.xml.gz", usual_lines.time.time()
     assert usual_lines._is_newer_file(area, "NeTEx_ARR_A_20261220_20261227_1.xml.gz")  # another timetable
     assert not usual_lines._is_newer_file(area, "NeTEx_ARR_A_20261214_20261213_2.xml.gz")  # the same one again

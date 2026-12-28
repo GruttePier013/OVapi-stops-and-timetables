@@ -65,7 +65,7 @@ class UsualLines:
         for code in dict.fromkeys(quay_number(c) for c in codes if c):
             for quay, owner in links.get(code, ()):
                 areas = data["operators"].get(owner, {}).get("areas", {})
-                parts += [lines for a in areas.values() if (lines := (a["lines"] or {}).get(quay))]
+                parts += [_with_towns(a, lines) for a in areas.values() if (lines := (a["lines"] or {}).get(quay))]
         return timetable.merged(parts)
 
     def in_use(self, codes: Iterable[str]) -> bool | None:
@@ -260,9 +260,9 @@ class UsualLines:
 
     @staticmethod
     def _incomplete(area: dict[str, Any], quays: set[str], followed: set[str]) -> bool:
-        """The lines are missing, or the times of a followed stop (or they run out soon)."""
+        """The lines (or in a file from an earlier version their ways) are missing, or the times of a followed stop (or they run out soon)."""
         known = set(area["quays"])
-        if area["lines"] is None and quays & known:
+        if quays & known and (area["lines"] is None or "towns" not in area):
             return True
         if not (needed := followed & known):
             return False
@@ -341,6 +341,7 @@ class UsualLines:
             or (quays & set(areas[area]["quays"]) and _is_newer_file(areas[area], name))
         ]
         start = date.today() - timedelta(days=1)  # yesterday's service runs until after midnight
+        towns = await job(self._api.quay_towns) if todo else {}
         loop = self.hass.loop
         failed: list[tuple[str, Exception]] = []
         for n, area in enumerate(todo):
@@ -349,7 +350,7 @@ class UsualLines:
 
             def read(
                 part: Progress | None = part,
-            ) -> tuple[list[str], dict[str, list[list[str]]] | None, dict[str, list[list[Any]]]]:
+            ) -> tuple[list[str], dict[str, list[list[Any]]] | None, dict[str, list[list[Any]]]]:
                 found = timetable.quays_in(self._work)
                 if not quays & found:
                     return sorted(found), None, {}
@@ -358,7 +359,8 @@ class UsualLines:
                     if part:
                         loop.call_soon_threadsafe(_part(part, 1, 2) or part, fraction)
 
-                return sorted(found), *timetable.read_timetable(self._work, report, (quays | followed) & found, start)
+                wanted = (quays | followed) & found
+                return sorted(found), *timetable.read_timetable(self._work, report, wanted, start, towns)
 
             try:
                 await self._api.async_download(url, self._work, _part(part, 0, 2))
@@ -368,6 +370,7 @@ class UsualLines:
                 continue
             areas[area] = {
                 "file": name, "quays": found, "lines": lines, "times": times, "from": start.isoformat(), "read": time.time(),
+                "towns": _number_towns(lines or {}),
             }
             known["areas"] = areas
         known["areas"] = areas
@@ -377,6 +380,20 @@ class UsualLines:
             raise ValueError(f"{name}: {error_text(err)}") from err
         self._changed.discard(owner)
         known["checked"] = time.time()
+
+
+def _number_towns(lines: dict[str, list[list[Any]]]) -> list[str]:
+    """Replace the towns on the way of each line by their number in the list this gives: that keeps the file small."""
+    numbers: dict[str, int] = {}
+    for served in lines.values():
+        for line in served:
+            line[3:] = [[numbers.setdefault(town, len(numbers)) for town in way] for way in line[3:]]
+    return list(numbers)
+
+
+def _with_towns(area: dict[str, Any], lines: list[list[Any]]) -> list[list[Any]]:
+    """The lines of a stop with the names of the towns on their way, see ``_number_towns``."""
+    return [[*line[:3], *([area["towns"][n] for n in way] for way in line[3:])] for line in lines]
 
 
 def _is_newer_file(area: dict[str, Any], name: str) -> bool:

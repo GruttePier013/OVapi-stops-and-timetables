@@ -1416,10 +1416,22 @@
       "message": "Select the stops you want to save from the results."
     },
     "flow_choose_lines": {
-      "message": "All lines are on. Click away the lines you do not want to see; you can change this later under Edit a stop."
+      "message": "Select which lines you want to follow. You can change this in the settings > Edit a stop."
     },
     "flow_choose_lines_rest": {
       "message": "The other stops keep all their lines."
+    },
+    "flow_towards_some": {
+      "message": "towards {destination} + more"
+    },
+    "flow_night_lines": {
+      "message": "night lines"
+    },
+    "flow_other_lines": {
+      "message": "other lines"
+    },
+    "flow_and_more": {
+      "message": "{name} + more"
     },
     "flow_timetable": {
       "message": "timetable"
