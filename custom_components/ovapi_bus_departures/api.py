@@ -883,6 +883,14 @@ class DutchBusApi:
 
         return await self.hass.async_add_executor_job(find)
 
+    def quay_towns(self) -> dict[str, str]:
+        """``{quay number: town}`` from the stop file, empty without one. Reads a file: not in the event loop."""
+        try:
+            index = json.loads(self.index_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return {quay_number(row[0]): town for row in index["quays"] if (town := clean_town(row[3]))}
+
     # ------------------------------------------------------------------ candidates for the config flow
     async def async_candidates(
         self, lat: float, lon: float, radius: int, modes: tuple[str, ...] | list[str] = ("bus",)
@@ -909,6 +917,7 @@ class DutchBusApi:
                 "line_modes": {},
                 "planned": {},  # the other lines of the timetable, next to those that depart now
                 "towards": {},  # every line of the stop, with its destination
+                "via": {},  # line -> the other towns on its way, as far as the timetable knows it
                 "mode": q["mode"],
                 "usual": False,  # True when the lines come from the timetable
                 "in_use": None,  # False: no departures and no lines in the timetable; None: cannot tell
@@ -926,6 +935,7 @@ class DutchBusApi:
                 c["lines"] = sort_lines({x["line"]: _line_text(x) for x in usual})
                 c["line_modes"] = {x["line"]: x["mode"] for x in usual}
                 c["towards"] = sort_lines({x["line"]: x["destination"] for x in usual})
+                c["via"] = {x["line"]: x["via"] for x in usual if "via" in x} if c["quay"] else {}
                 c["destination"] = usual[0]["destination"] if c["quay"] else ""  # typed codes can be both directions
                 c["usual"] = c["in_use"] = True
             else:

@@ -180,6 +180,10 @@ While you add a stop, a progress line shows where you are: *Setup → Stop → S
 5. **Which lines do you want to see?** One label per line, with its destination, for every stop you chose. All lines are on;
    click away the ones you do not want. A filled label has live times now, one with only a frame comes from the timetable
    (*Legend*). A stop with one line skips this. With all lines on, a line that is added later shows up by itself.
+   A **busy stop** (5 lines or more) shows its lines per direction, with the night lines apart: click *Towards Noordstad*
+   to turn all those lines on or off. Lines go the same way when they pass a town where one of the lines of the stop ends.
+   Directions with one line are together under *Other directions*. The name of the stop follows from what you choose:
+   *Voorbeeldlaan to Noordstad*, or *Voorbeeldlaan to Noordstad + more* for several directions.
 6. **What do you use this stop for?** One choice sets all its refresh settings:
 
    | Use | Refreshes |

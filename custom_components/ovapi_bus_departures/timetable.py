@@ -17,7 +17,7 @@ import re
 import xml.etree.ElementTree as ET
 import zlib
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
@@ -231,12 +231,18 @@ def parse_timetable(path: Path, progress: Progress | None = None) -> dict[str, l
 
 
 def read_timetable(
-    path: Path, progress: Progress | None = None, followed: Iterable[str] = (), start: date | None = None
-) -> tuple[dict[str, list[list[str]]], dict[str, list[list[Any]]]]:
+    path: Path,
+    progress: Progress | None = None,
+    followed: Iterable[str] = (),
+    start: date | None = None,
+    towns: Mapping[str, str] | None = None,
+) -> tuple[dict[str, list[list[Any]]], dict[str, list[list[Any]]]]:
     """The lines per quay as in ``parse_timetable``, and the times of the ``followed`` quays.
 
     The times are ``{quay number: [[minute, line, transport type, destination, days], …]}``: minutes after midnight of
     the day the service belongs to (a night bus can be past 24:00) and the days it runs from ``start`` on, see ``_mask``.
+
+    With the town of each quay in ``towns`` a line also has a fourth part: the other towns on its way after that quay.
     """
     followed, start = set(followed), start or date.today()
     runs: Runs = defaultdict(list)
@@ -291,8 +297,9 @@ def read_timetable(
                 if _text(p, "ForBoarding").lower() != "false"
             ]
             patterns[key] = (_ref(el, "RouteRef"), stops)
-            if followed:
+            if followed or towns:
                 whole_patterns[key] = [_ref(p, "ScheduledStopPointRef") for p in points]
+            if followed:
                 links[key] = [_ref(p, "OnwardTimingLinkRef") for p in points]
 
     wanted = {
@@ -338,19 +345,29 @@ def read_timetable(
     found: dict[str, dict[tuple[str, str], dict[str, float]]] = defaultdict(
         lambda: defaultdict(lambda: defaultdict(float))
     )
+    ways: dict[tuple[str, tuple[str, str], str], Counter[tuple[str, ...]]] = defaultdict(Counter)
     for pattern, (route, stops) in patterns.items():
         line = lines.get(routes.get(route, ""))
         if line is None or not weekly.get(pattern):
             continue
+        if towns:
+            boarding = dict(stops)
+            for stop, way in _ways([(p, towns.get(quays.get(p, ""), "")) for p in whole_patterns[pattern]]):
+                if stop in boarding and way is not None:
+                    ways[quays[stop], line, displays.get(boarding[stop], "")][way] += round(weekly[pattern] * 100)
         for stop, display in stops:
             if quay := quays.get(stop):
                 found[quay][line][displays.get(display, "")] += weekly[pattern]
-    out: dict[str, list[list[str]]] = {}
+    out: dict[str, list[list[Any]]] = {}
     for quay, served in found.items():
         usual = [(sum(to.values()), line, to) for line, to in served.items() if sum(to.values()) >= MIN_PER_WEEK]
         if usual:  # the busiest line first
             usual.sort(key=lambda item: (-item[0], item[1]))
-            out[quay] = [[number, mode, max(to, key=lambda name: to[name])] for _count, (number, mode), to in usual]
+            out[quay] = []
+            for _count, line, counts in usual:
+                destination = max(counts, key=lambda name, counts=counts: counts[name])  # type: ignore[misc]
+                known_ways = ways.get((quay, line, destination))
+                out[quay].append([*line, destination, *([list(known_ways.most_common(1)[0][0])] if known_ways else [])])
     if not followed:
         return out, {}
 
@@ -376,6 +393,15 @@ def read_timetable(
                 if begin >= 0:
                     times[quays[stop]][int(begin + round(after, 2)) // 60, *line, to] |= days
     return out, {quay: [[*key, days] for key, days in sorted(found.items())] for quay, found in times.items()}
+
+
+def _ways(points: list[tuple[str, str]]) -> Iterator[tuple[str, tuple[str, ...] | None]]:
+    """(stop, the other towns after it in order) of a journey; None for a stop of which the town is not known."""
+    after: tuple[str, ...] = ()
+    for stop, town in reversed(points):
+        yield stop, tuple(t for t in after if t != town) if town else None
+        if town:
+            after = (town, *(t for t in after if t != town))
 
 
 def _offsets(
@@ -479,10 +505,11 @@ def whole_day(
     return None, []
 
 
-def merged(parts: Iterable[list[list[str]]]) -> list[dict[str, Any]]:
-    """The lines of one or more timetables together, each line once."""
+def merged(parts: Iterable[list[list[Any]]]) -> list[dict[str, Any]]:
+    """The lines of one or more timetables together, each line once; ``via`` only when the way is known."""
     out: dict[str, dict[str, Any]] = {}
     for part in parts:
-        for line, mode, destination in part:
-            out.setdefault(line, {"line": line, "mode": mode, "destination": destination})
+        for line, mode, destination, *way in part:
+            via = {"via": way[0]} if way else {}
+            out.setdefault(line, {"line": line, "mode": mode, "destination": destination, **via})
     return list(out.values())

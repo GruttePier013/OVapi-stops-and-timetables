@@ -1421,6 +1421,27 @@
     "flow_choose_lines_rest": {
       "message": "Bij de overige haltes blijven alle lijnen aan."
     },
+    "flow_choose_directions": {
+      "message": "Alle lijnen staan aan. Klik op een richting om die lijnen samen aan of uit te zetten, of klik op een losse lijn. Aanpassen kan later bij Halte bewerken."
+    },
+    "flow_direction_towards": {
+      "message": "Richting {town}"
+    },
+    "flow_direction_several": {
+      "message": "Overige richtingen"
+    },
+    "flow_direction_within": {
+      "message": "Binnen {town}"
+    },
+    "flow_direction_other": {
+      "message": "Overige lijnen"
+    },
+    "flow_direction_night": {
+      "message": "Nachtlijnen"
+    },
+    "flow_and_more": {
+      "message": "{name} e.a."
+    },
     "flow_timetable": {
       "message": "dienstregeling"
     },

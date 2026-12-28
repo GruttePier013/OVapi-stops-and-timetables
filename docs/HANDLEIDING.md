@@ -130,6 +130,10 @@ Tijdens het toevoegen laat een lijn bovenaan zien waar je bent: *Setup → Halte
 5. **Welke lijnen wil je zien?** Eén label per lijn, met de bestemming, voor elke halte die je koos. Alle lijnen staan aan;
    klik weg wat je niet wilt zien. Een gevuld label heeft nu actuele tijden, een label met alleen een rand staat in de
    dienstregeling (*Legenda*). Bij een halte met één lijn sla je dit over. Staan alle lijnen aan, dan komt een nieuwe lijn er later vanzelf bij.
+   Een **drukke halte** (5 lijnen of meer) toont de lijnen per richting, met de nachtlijnen apart: klik op *Richting Noordstad*
+   om al die lijnen aan of uit te zetten. Lijnen horen bij elkaar als ze langs een plaats komen waar een lijn van deze halte eindigt.
+   Richtingen met één lijn staan samen onder *Overige richtingen*. De naam van de halte volgt uit je keuze:
+   *Voorbeeldlaan naar Noordstad*, of *Voorbeeldlaan naar Noordstad e.a.* bij meer richtingen.
 6. **Waarvoor gebruik je deze halte?** Eén keuze zet alle instellingen voor het vernieuwen goed:
 
    | Gebruik | Vernieuwt |

@@ -1421,6 +1421,27 @@
     "flow_choose_lines_rest": {
       "message": "The other stops keep all their lines."
     },
+    "flow_choose_directions": {
+      "message": "All lines are on. Click a direction to turn those lines on or off together, or click a single line. You can change this later under Edit a stop."
+    },
+    "flow_direction_towards": {
+      "message": "Towards {town}"
+    },
+    "flow_direction_several": {
+      "message": "Other directions"
+    },
+    "flow_direction_within": {
+      "message": "Within {town}"
+    },
+    "flow_direction_other": {
+      "message": "Other lines"
+    },
+    "flow_direction_night": {
+      "message": "Night lines"
+    },
+    "flow_and_more": {
+      "message": "{name} + more"
+    },
     "flow_timetable": {
       "message": "timetable"
     },
