@@ -208,6 +208,9 @@ group also deletes its stops.** This needs a recent Home Assistant (tested with 
 
 Entity IDs start with `ovapi_<stop>_`, for example `sensor.ovapi_example_town_market_departures`.
 
+You can rename a stop under *Edit a stop* or by renaming its device; both do the same. The entity IDs stay as they are,
+until you choose *Recreate entity IDs* on the device page.
+
 ### Per stop
 
 | Entity | Content |

@@ -81,6 +81,7 @@ from .const import (
 from .defaults import get_defaults, get_protection
 from .groups import province_at
 from .language import async_screen_language
+from .names import async_forget_device_name
 from .parser import clean_town, distance_m, parse_codes, parse_lines, sort_lines, sorted_lines
 from .privacy import error_details
 from .profiles import BOARD, CUSTOM, OCCASIONAL, ROUTINE, USES, settings_of, stop_defaults, use_of
@@ -1456,6 +1457,8 @@ class EditStopsMixin(StopFlowMixin):
         updated[CONF_SETTINGS] = {**(updated.get(CONF_SETTINGS) or {}), **settings}
         await _async_apply_stop_settings(self.hass, [updated], self._changes)
         radius = _clamp_radius(self._state("number", "proximity_radius"), 0)
+        if updated["name"] != self._current()["name"]:
+            async_forget_device_name(self.hass, self._entry(), self._edit_key)
         return self._save_stop(updated, "stop_saved", self._summary([updated], radius or None))
 
     # ------------------------------------------------------------ marker
