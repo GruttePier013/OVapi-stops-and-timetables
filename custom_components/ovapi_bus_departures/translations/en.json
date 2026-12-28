@@ -1422,19 +1422,16 @@
       "message": "The other stops keep all their lines."
     },
     "flow_direction_towards": {
-      "message": "Towards {town}"
-    },
-    "flow_direction_several": {
-      "message": "Other directions"
+      "message": "towards {town}"
     },
     "flow_direction_within": {
-      "message": "Within {town}"
+      "message": "within {town}"
     },
     "flow_direction_other": {
-      "message": "Other lines"
+      "message": "other lines"
     },
     "flow_direction_night": {
-      "message": "Night lines"
+      "message": "night lines"
     },
     "flow_and_more": {
       "message": "{name} + more"

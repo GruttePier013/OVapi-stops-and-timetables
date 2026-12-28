@@ -17,7 +17,7 @@ _NIGHT_LINE = re.compile(r"N\d", re.IGNORECASE)
 
 class Direction(NamedTuple):
     kind: str
-    town: str  # only for TOWARDS
+    town: str  # only for TOWARDS; for SEVERAL the towns with a comma between them
     lines: list[str]
 
 
@@ -55,6 +55,6 @@ def compact(found: list[Direction]) -> list[Direction]:
     single = [d for d in found if d.kind == TOWARDS and len(d.lines) == 1]
     if len(single) < 2:
         return found
-    several = Direction(SEVERAL, "", [line for d in single for line in d.lines])
+    several = Direction(SEVERAL, ", ".join(d.town for d in single), [line for d in single for line in d.lines])
     bigger = [d for d in found if d.kind == TOWARDS and d not in single]
     return [*bigger, several, *(d for d in found if d.kind != TOWARDS)]

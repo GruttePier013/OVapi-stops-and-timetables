@@ -248,6 +248,7 @@ def read_timetable(
     runs: Runs = defaultdict(list)
     links: dict[str, list[str]] = {}
     whole_patterns: dict[str, list[str]] = {}
+    only_boarding: dict[str, set[int]] = {}  # pattern -> the places in it where nobody can get off
     demands: dict[str, tuple[dict[str, list[float]], dict[str, float]]] = {}
     masks: dict[str, int] = {}
     not_running: set[str] = set()  # calendars with the days a journey is cancelled, such as while a stop is closed
@@ -299,6 +300,8 @@ def read_timetable(
             patterns[key] = (_ref(el, "RouteRef"), stops)
             if followed or towns:
                 whole_patterns[key] = [_ref(p, "ScheduledStopPointRef") for p in points]
+            if towns:
+                only_boarding[key] = {n for n, p in enumerate(points) if _text(p, "ForAlighting").lower() == "false"}
             if followed:
                 links[key] = [_ref(p, "OnwardTimingLinkRef") for p in points]
 
@@ -352,7 +355,11 @@ def read_timetable(
             continue
         if towns:
             boarding = dict(stops)
-            for stop, way in _ways([(p, towns.get(quays.get(p, ""), "")) for p in whole_patterns[pattern]]):
+            points = [
+                (p, towns.get(quays.get(p, ""), ""), n not in only_boarding[pattern])
+                for n, p in enumerate(whole_patterns[pattern])
+            ]
+            for stop, way in _ways(points):
                 if stop in boarding and way is not None:
                     ways[quays[stop], line, displays.get(boarding[stop], "")][way] += round(weekly[pattern] * 100)
         for stop, display in stops:
@@ -395,12 +402,15 @@ def read_timetable(
     return out, {quay: [[*key, days] for key, days in sorted(found.items())] for quay, found in times.items()}
 
 
-def _ways(points: list[tuple[str, str]]) -> Iterator[tuple[str, tuple[str, ...] | None]]:
-    """(stop, the other towns after it in order) of a journey; None for a stop of which the town is not known."""
+def _ways(points: list[tuple[str, str, bool]]) -> Iterator[tuple[str, tuple[str, ...] | None]]:
+    """(stop, the other towns where it stops after that, in order) of a journey; None when the town of the stop is not known.
+
+    ``points`` are (stop, town, can you get off there). A town without a stop to get off is not on the way.
+    """
     after: tuple[str, ...] = ()
-    for stop, town in reversed(points):
+    for stop, town, get_off in reversed(points):
         yield stop, tuple(t for t in after if t != town) if town else None
-        if town:
+        if town and get_off:
             after = (town, *(t for t in after if t != town))
 
 

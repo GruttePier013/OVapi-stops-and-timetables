@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from custom_components.ovapi_bus_departures import timetable, usual_lines
+from custom_components.ovapi_bus_departures import flow_view, timetable, usual_lines
 from custom_components.ovapi_bus_departures.directions import compact, directions
 from custom_components.ovapi_bus_departures.parser import sort_lines, sorted_lines
 
@@ -36,13 +36,18 @@ def test_lines_that_go_the_same_way():
     ]
     # without line 73 none ends in Ooststad: the others go to Bosrand together
     assert shape(directions(VIA, ["74", "350"])) == [("towards", "Bosrand", ["74", "350"])]
+    # an express that does not stop in Ooststad does not go towards Ooststad
+    express = {**VIA, "400": ["Bosrand", "Verweg"]}
+    assert shape(directions(express, ["73", "74", "400"])) == [
+        ("towards", "Ooststad", ["73", "74"]), ("towards", "Bosrand", ["400"]),
+    ]
     assert shape(directions(VIA, ["2", "9"])) == [("within", "", ["2"]), ("other", "", ["9"])]
     assert directions({}, TOWARDS) == [] and directions(VIA, []) == []
 
 
 def test_directions_with_one_line_together():
     assert shape(compact(directions(VIA, TOWARDS)))[:3] == [
-        ("towards", "Ooststad", ["73", "74", "350"]), ("several", "", ["55", "77"]), ("within", "", ["2", "5"]),
+        ("towards", "Ooststad", ["73", "74", "350"]), ("several", "Duinen, Noorddorp", ["55", "77"]), ("within", "", ["2", "5"]),
     ]
     one = directions(VIA, ["73", "74", "77", "2", "5"])
     assert compact(one) == one  # just one of them: that one keeps its own name
@@ -73,7 +78,9 @@ def test_the_towns_on_the_way(tmp_path):
 
 def test_the_way_leaves_out_the_town_of_the_stop_and_double_ones():
     points = [("a", "Stad"), ("b", "Dorp"), ("c", "Stad"), ("d", ""), ("e", "Dorp"), ("f", "Eind")]
-    assert dict(timetable._ways(points)) == {
+    # one more where you can only get on: that does not count
+    assert dict(timetable._ways([*((*p, True) for p in points[:-1]), ("x", "Instap", False), ("f", "Eind", True)]))["a"] == ("Dorp", "Eind")
+    assert dict(timetable._ways([(*p, True) for p in points])) == {
         "a": ("Dorp", "Eind"), "b": ("Stad", "Eind"), "c": ("Dorp", "Eind"), "d": None, "e": ("Eind",), "f": (),
     }
 
@@ -110,33 +117,24 @@ async def choose(hass, ready, monkeypatch):  # noqa: F811
     return f
 
 
-def labels(f, part=None):
-    return {o["value"]: o["label"] for o in f.fields(part)["stops" if part is None and "stops" in map(str, f.fields()) else "lines"].config["options"]}
+def labels(f, name="lines", part=None):
+    return {o["value"]: o["label"] for o in f.fields(part)[name].config["options"]}
 
 
-async def test_the_list_says_where_a_busy_stop_goes(choose):
-    found = labels(choose)
-    assert found[MAIN].startswith("Voorbeeldlaan, richting Ooststad, Duinen, Noorddorp e.a. · 🚌 toegewezen buslijnen 2, 5,")
-    assert found[OTHER].startswith("Voorbeeldlaan, richting Zuidstad, Westhaven, Voorbeeldstad CS e.a. · ")
+OOSTSTAD, SINGLE, WITHIN, NIGHT = (f"{MAIN} {x}" for x in ("towards Ooststad", "several Duinen, Noorddorp", "within", "night"))
 
 
-async def test_choosing_a_direction_gives_the_name(hass, choose):
-    f = await _chosen(choose, MAIN)
-    assert "**Voorbeeldstad, Voorbeeldlaan**" in f.r["description_placeholders"]["intro"]
-    assert "Selecteer welke lijnen je wilt volgen." in f.r["description_placeholders"]["intro"]
-    options = labels(f)
-    assert list(options) == ["73", "74", "350", "55", "77", "2", "5", "N8", "N20"]
-    assert options["74"] == "Richting Ooststad: 🚌\u00a074 → Bosrand Station · dienstregeling"
-    assert options["2"].startswith("Binnen Voorbeeldstad: 🚌") and options["N8"].startswith("Nachtlijnen: 🚌")
-    assert options["55"].startswith("Overige richtingen: 🚌")
-    assert sorted(f.default("lines")) == sorted(TOWARDS)
-    await f.send(lines=[])
-    assert f.r["errors"] == {"base": "no_lines"} and f.default("lines") == []  # not all of them on again
-    await f.send(lines=["73", "74", "350", "N8"])
-    r = await f.send(use="routine", more={})
-    stop = r["data"]["stops"][0]
-    assert stop["name"] == "Voorbeeldstad, Voorbeeldlaan naar Ooststad"  # the night bus does not count for the name
-    assert stop["lines"] == ["73", "74", "350", "N8"]
+async def test_a_busy_stop_is_listed_per_direction(choose):
+    found = labels(choose, "stops")
+    main = {value: label for value, label in found.items() if value.startswith(MAIN)}
+    assert list(main) == [OOSTSTAD, SINGLE, WITHIN, NIGHT]
+    assert main[OOSTSTAD] == "Voorbeeldlaan, richting Ooststad · 🚌 toegewezen buslijnen 73, 74, 350"
+    assert main[SINGLE] == "Voorbeeldlaan, richting Duinen, Noorddorp · 🚌 toegewezen buslijnen 55, 77"
+    # both sides of the street have lines that stay in town: the compass tells them apart
+    assert main[WITHIN].startswith("Voorbeeldlaan, binnen Voorbeeldstad · ZW ") and main[WITHIN].endswith(" 2, 5")
+    assert main[NIGHT] == "Voorbeeldlaan, nachtlijnen · 🚌 toegewezen buslijnen N8, N20"
+    assert found[f"{OTHER} towards Zuidstad"].endswith("buslijnen 74, 77")
+    assert choose.default("stops") == []
 
 
 async def _chosen(f: Flow, *stops):
@@ -145,33 +143,82 @@ async def _chosen(f: Flow, *stops):
     return f
 
 
-@pytest.mark.parametrize(("lines", "name"), [
-    (["74"], "Bosrand Station"),  # one line: where that one ends
-    (["55", "73", "74"], "Ooststad e.a."),
-    (["2", "5"], "Museum e.a."),
-    (["N20"], "Westhaven"),
-    (list(TOWARDS), "Ooststad e.a."),
+async def _back(f: Flow, position):
+    assert f.manager._progress[f.r["flow_id"]].go_back(position)
+    f.r = await f.manager.async_configure(f.r["flow_id"])
+
+
+async def test_only_the_lines_of_the_chosen_direction(choose):
+    f = await _chosen(choose, OOSTSTAD)
+    options = labels(f)
+    assert list(options) == ["73", "74", "350"] == f.default("lines")
+    assert options["74"] == "Voorbeeldlaan, richting Ooststad: 🚌\u00a074 → Bosrand Station · dienstregeling"
+    intro = f.r["description_placeholders"]["intro"]
+    assert "Selecteer welke lijnen je wilt volgen." in intro and "**" not in intro  # the direction has the name already
+    await f.send(lines=[])
+    assert f.r["errors"] == {"base": "no_lines"} and f.default("lines") == []  # not all of them on again
+    await f.send(lines=["73", "350"])
+
+    await _back(f, flow_view.SETTINGS)
+    assert f.r["step_id"] == "lines" and f.default("lines") == ["73", "350"]  # still the same choice
+    await _back(f, flow_view.STOP)
+    assert f.r["step_id"] == "select_stop" and f.default("stops") == [OOSTSTAD]
+    await _chosen(f, OOSTSTAD, NIGHT)  # another choice of directions: all their lines are on
+    assert f.default("lines") == ["73", "74", "350", "N8", "N20"]
+    await f.send(lines=["73", "74", "350", "N8"])
+    r = await f.send(use="routine", more={})
+    stop = r["data"]["stops"][0]
+    assert stop["name"] == "Voorbeeldstad, Voorbeeldlaan naar Ooststad"  # the night bus does not count for the name
+    assert stop["lines"] == ["73", "74", "350", "N8"] and len(r["data"]["stops"]) == 1
+
+
+@pytest.mark.parametrize(("parts", "lines", "name", "saved"), [
+    ([OOSTSTAD], ["73", "74", "350"], "Ooststad", ["73", "74", "350"]),
+    ([OOSTSTAD], ["74"], "Bosrand Station", ["74"]),  # one line: where that one ends
+    ([OOSTSTAD, SINGLE], ["55", "73", "74"], "Ooststad e.a.", ["55", "73", "74"]),
+    ([WITHIN], ["2", "5"], "Museum e.a.", ["2", "5"]),
+    ([NIGHT], ["N20"], "Westhaven", ["N20"]),
+    ([OOSTSTAD, SINGLE, WITHIN, NIGHT], list(TOWARDS), "Ooststad e.a.", []),  # all of them: no filter
 ])
-async def test_the_name_follows_the_lines(choose, lines, name):
-    f = await _chosen(choose, MAIN)
+async def test_the_name_follows_the_choice(choose, parts, lines, name, saved):
+    f = await _chosen(choose, *parts)
     await f.send(lines=lines)
     r = await f.send(use="routine", more={})
-    assert r["data"]["stops"][0]["name"] == f"Voorbeeldstad, Voorbeeldlaan naar {name}"
+    stop = r["data"]["stops"][0]
+    assert stop["name"] == f"Voorbeeldstad, Voorbeeldlaan naar {name}" and sorted(stop["lines"]) == sorted(saved)
+
+
+async def test_a_direction_with_one_line_has_nothing_to_choose(choose):
+    await choose.send(stops=[f"{OTHER} towards Westhaven"])
+    assert choose.r["step_id"] == "refresh"
+    r = await choose.send(use="routine", more={})
+    assert r["data"]["stops"][0]["lines"] == ["73"]
+    assert r["data"]["stops"][0]["name"] == "Voorbeeldstad, Voorbeeldlaan naar Westhaven"
 
 
 async def test_both_sides_of_a_busy_stop(choose):
-    f = await _chosen(choose, MAIN, OTHER)
+    f = await _chosen(choose, OOSTSTAD, f"{OTHER} towards Zuidstad")
     names = [f.r["description_placeholders"][f"stop_{n}"] for n in (1, 2)]
     assert len(set(names)) == 2 and all(name.startswith("Voorbeeldstad, Voorbeeldlaan (") for name in names)  # the compass
-    assert labels(f, "stop_2")["74"].startswith(("Richting Ooststad: ", "Richting Zuidstad: "))
+    shown = {tuple(labels(f, part=f"stop_{n}")) for n in (1, 2)}
+    assert shown == {("73", "74", "350"), ("74", "77")}
 
 
-async def test_a_busy_stop_without_known_ways(choose):
-    flow = choose.manager._progress[choose.r["flow_id"]]
-    c = next(c for c in flow._candidates if c["id"] == MAIN)
-    c["via"] = {}  # typed codes, or no stop file when the timetable was read
-    f = await _chosen(choose, MAIN)
+async def test_a_busy_stop_without_known_ways(hass, ready, monkeypatch):  # noqa: F811
+    """No stop file when the timetable was read, for example: one stop, with where its lines end."""
+    async def usual(candidates, progress=None):
+        for c in candidates:
+            busy(c, via={})
+
+    hass.config.language = "nl"
+    monkeypatch.setattr(ready, "async_add_usual_lines", usual)
+    f = await install(hass)
+    f.stop_at_lines = True
+    await f.send(query="", more=more())
+    assert labels(f, "stops")[MAIN].startswith("Voorbeeldlaan, richting Museum, Oostwijk, Duinen e.a. · ")
+    await _chosen(f, MAIN)
     assert labels(f)["2"].startswith("🚌") and list(labels(f)) == list(TOWARDS)
+    assert "**Voorbeeldstad, Voorbeeldlaan**" in f.r["description_placeholders"]["intro"]
     await f.send(lines=["73", "74"])
     r = await f.send(use="routine", more={})
     assert r["data"]["stops"][0]["name"] == "Voorbeeldstad, Voorbeeldlaan naar Ooststad e.a."

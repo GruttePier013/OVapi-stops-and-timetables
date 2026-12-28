@@ -620,7 +620,7 @@ const OVAPI_CHOICE_STYLE = `
 const OVAPI_MODES = { "🚌": "bus", "🚋": "tram", "🚇": "metro", "⛴️": "boat" };
 const OVAPI_LINE = /(🚌|🚋|🚇|⛴️)\u00a0(\S+)/gu;
 const OVAPI_PICK = /^(?:(.+): )?(🚌|🚋|🚇|⛴️)\u00a0(\S+)(?: → (.+?))?( · [^·]+)?$/u; // [1]: the direction, at a busy stop
-const OVAPI_TOWARDS = /^(.+, )((?:richting|towards) .+)$/; // the name of a stop, and where its lines go: that is in bold
+const OVAPI_TOWARDS = /^(.+?, )((?:richting|towards|binnen|within|overige lijnen|other lines|nachtlijnen|night lines)(?: .+)?)$/; // the name of a stop, and where its lines go: that is in bold
 const OVAPI_PLANNED = /^(🚌|🚋|🚇|⛴️) (.+?) (\S+(?:, \S+)*)$/u;
 
 function ovapiElement(tag, className, ...content) {
@@ -658,7 +658,7 @@ function ovapiShowTip(chip, planned) {
   tip.style.top = `${at.top - tip.offsetHeight - 6}px`;
 }
 
-/* 'Towards Noordstad: 🚌 74 → Station · timetable', a line to choose: its chip with the destination; null: this is no line. */
+/* 'Markt, towards Noordstad: 🚌 74 → Station · timetable', a line to choose: its chip with the destination; null: this is no line. */
 function ovapiPick(text) {
   const found = text.match(OVAPI_PICK);
   return found && ovapiElement("span", "ovapi-choice ovapi-pick", ovapiLine(OVAPI_MODES[found[2]], found[3], Boolean(found[5])), found[4] || "");
@@ -672,14 +672,14 @@ function ovapiShowDirections(list) {
   const choices = [...(list.shadowRoot?.querySelectorAll("ha-checkbox") || [])];
   const options = (list.selector?.select?.options || []).map((o) => ({ value: o.value, direction: o.label?.match(OVAPI_PICK)?.[1] }));
   const directions = [...new Set(options.map((o) => o.direction))];
-  if (directions.length < 2 || !directions[0] || choices.length !== options.length) {
+  if (!directions[0] || choices.length !== options.length) {
     for (const row of list.shadowRoot?.querySelectorAll(".ovapi-direction") || []) row.remove();
     return;
   }
   const row = (before, className, text, lines) => {
     let ours = before.previousElementSibling;
     if (!ours?.classList.contains(className)) {
-      ours = ovapiElement("button", `ovapi-direction ${className}`, ovapiElement("ha-icon", ""), ovapiElement("b", ""), ovapiElement("small", ""));
+      ours = ovapiElement("button", `ovapi-direction ${className}`, ovapiElement("ha-icon", ""), ovapiElement("span", ""), ovapiElement("small", ""));
       ours.type = "button";
       ours.setAttribute("role", "checkbox");
       ours.addEventListener("click", () => {
@@ -698,7 +698,8 @@ function ovapiShowDirections(list) {
     ours.dataset.shown = shown;
     ours.setAttribute("aria-checked", state);
     ours.children[0].setAttribute("icon", { true: "mdi:checkbox-marked", mixed: "mdi:minus-box", false: "mdi:checkbox-blank-outline" }[state]);
-    ours.children[1].textContent = text;
+    const [, name, towards] = text.match(OVAPI_TOWARDS) || [null, "", text]; // as in the list of found stops
+    ours.children[1].replaceChildren(name, ovapiElement("b", "", towards));
     ours.children[2].textContent = on === lines.length ? `${lines.length}` : `${on}/${lines.length}`;
     return ours;
   };
@@ -707,7 +708,7 @@ function ovapiShowDirections(list) {
     const own = options.filter((o) => o.direction === direction).map((o) => o.value);
     const first = row(choices[options.findIndex((o) => o.direction === direction)], "ovapi-one", direction, own);
     used.add(first);
-    if (!n) used.add(row(first, "ovapi-all", ovapiTexts().all_lines, options.map((o) => o.value)));
+    if (!n && directions.length > 1) used.add(row(first, "ovapi-all", ovapiTexts().all_lines, options.map((o) => o.value)));
   });
   for (const old of list.shadowRoot.querySelectorAll(".ovapi-direction")) if (!used.has(old)) old.remove();
 }

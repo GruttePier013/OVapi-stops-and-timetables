@@ -1422,19 +1422,16 @@
       "message": "Bij de overige haltes blijven alle lijnen aan."
     },
     "flow_direction_towards": {
-      "message": "Richting {town}"
-    },
-    "flow_direction_several": {
-      "message": "Overige richtingen"
+      "message": "richting {town}"
     },
     "flow_direction_within": {
-      "message": "Binnen {town}"
+      "message": "binnen {town}"
     },
     "flow_direction_other": {
-      "message": "Overige lijnen"
+      "message": "overige lijnen"
     },
     "flow_direction_night": {
-      "message": "Nachtlijnen"
+      "message": "nachtlijnen"
     },
     "flow_and_more": {
       "message": "{name} e.a."
