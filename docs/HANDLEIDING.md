@@ -120,11 +120,8 @@ Tijdens het toevoegen laat een lijn bovenaan zien waar je bent: *Setup → Halte
    een haltenaam (`Neude, Utrecht`), een station met perron (`Utrecht Centraal perron C`) of een TPC-code. *Selecteren via kaart-modus*: de pin volgt het adres dat
    je typt, en als je de pin verplaatst, verandert het adres mee. Sleep de rand van de cirkel om dichterbij of verder weg te zoeken. *Meer opties*: het soort vervoer en het haltebestand opnieuw ophalen.
 4. **Kies je haltes.** Elke rijrichting is een eigen halte. Je ziet er maximaal 25.
-   Een **drukke halte** (5 lijnen of meer) staat er per richting, met de nachtlijnen apart: *Voorbeeldlaan, richting Noordstad*.
-   Vink de richtingen aan die je nodig hebt; samen worden ze één halte, en het volgende scherm toont alleen hun lijnen. Lijnen
-   horen bij elkaar als ze stoppen in een plaats waar een lijn van deze halte eindigt. Richtingen met één lijn staan samen.
-   Bij lijnen die in de plaats zelf blijven, zie je hun eindbestemmingen.
-   De naam volgt uit je keuze: *Voorbeeldlaan naar Noordstad*, of *Voorbeeldlaan naar Noordstad e.a.* bij meer richtingen. Er wordt standaard binnen 500 m
+   Elke halte (één TPC-code) staat er één keer, met waar de lijnen heen gaan en al haar lijnen. De lijnen kies je op het
+   volgende scherm. Er wordt standaard binnen 500 m
    gezocht (de cirkel op de kaart). Niets gevonden? Dan kun je op hetzelfde scherm nog eens zoeken met een twee keer zo grote
    afstand, die je zelf kunt aanpassen.
    Geen lijnen in de dienstregeling én geen actuele vertrektijden? Dan krijg je een waarschuwing dat de halte niet in
@@ -132,9 +129,13 @@ Tijdens het toevoegen laat een lijn bovenaan zien waar je bent: *Setup → Halte
    Elk soort vervoer heeft een eigen kleur. De lijnen komen uit de dienstregeling; de eerste keer zoeken in een nieuw gebied
    duurt daardoor langer. OVapi wordt alleen gevraagd naar de haltes die je kiest, in één verzoek. Kent OVapi een halte niet?
    Dan kun je een andere kiezen en staat die halte onderaan bij *Niet getoond*.
-5. **Welke lijnen wil je zien?** Eén label per lijn, met de bestemming, voor de haltes en richtingen die je koos. Alle lijnen staan aan;
+5. **Welke lijnen wil je zien?** Eén label per lijn, met de bestemming, voor de haltes die je koos. Alle lijnen staan aan;
    klik weg wat je niet wilt zien. Een gevuld label heeft nu actuele tijden, een label met alleen een rand staat in de
    dienstregeling (*Legenda*). Bij een halte met één lijn sla je dit over. Staan alle lijnen aan, dan komt een nieuwe lijn er later vanzelf bij.
+   Een **drukke halte** (5 lijnen of meer) toont de lijnen per richting, met de nachtlijnen apart. Klik op *Alle lijnen* of op
+   *Voorbeeldlaan, richting Noordstad* om die lijnen samen aan of uit te zetten. Lijnen horen bij elkaar als ze stoppen in een
+   plaats waar een lijn van deze halte eindigt. De naam volgt uit je keuze: *Voorbeeldlaan naar Noordstad*, of
+   *Voorbeeldlaan naar Noordstad e.a.* bij meer richtingen.
 6. **Waarvoor gebruik je deze halte?** Eén keuze zet alle instellingen voor het vernieuwen goed:
 
    | Gebruik | Vernieuwt |

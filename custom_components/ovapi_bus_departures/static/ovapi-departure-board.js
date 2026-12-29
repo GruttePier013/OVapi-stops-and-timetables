@@ -624,7 +624,7 @@ const OVAPI_CHOICE_STYLE = `
 const OVAPI_MODES = { "🚌": "bus", "🚋": "tram", "🚇": "metro", "⛴️": "boat" };
 const OVAPI_LINE = /(🚌|🚋|🚇|⛴️)\u00a0(\S+)/gu;
 const OVAPI_PICK = /^(?:(.+): )?(🚌|🚋|🚇|⛴️)\u00a0(\S+)(?: → (.+?))?( · [^·]+)?$/u; // [1]: the direction, at a busy stop
-const OVAPI_TOWARDS = /^(.+?, )((?:richting|towards|overige lijnen|other lines|nachtlijnen|night lines)(?: .+)?)$/; // the name of a stop, and where its lines go: that is in bold
+const OVAPI_TOWARDS = /^(.+?, )((?:richting|towards|alle lijnen|all lines|overige lijnen|other lines|nachtlijnen|night lines)(?: .+)?)$/; // the name of a stop, and where its lines go: that is in bold
 const OVAPI_PLANNED = /^(🚌|🚋|🚇|⛴️) (.+?) (\S+(?:, \S+)*)$/u;
 
 function ovapiElement(tag, className, ...content) {
@@ -708,11 +708,14 @@ function ovapiShowDirections(list, alone) {
     return ours;
   };
   const used = new Set();
+  const [, name] = directions[0].match(OVAPI_TOWARDS) || [];
+  const all = ovapiTexts().all_lines; // of several stops with the name: 'Markt, all lines'
+  const everything = alone || !name ? all : `${name}${all.toLowerCase()}`;
   directions.forEach((direction, n) => {
     const own = options.filter((o) => o.direction === direction).map((o) => o.value);
     const first = row(choices[options.findIndex((o) => o.direction === direction)], "ovapi-one", direction, own);
     used.add(first);
-    if (!n && alone && directions.length > 1) used.add(row(first, "ovapi-all", ovapiTexts().all_lines, options.map((o) => o.value)));
+    if (!n && directions.length > 1) used.add(row(first, "ovapi-all", everything, options.map((o) => o.value)));
   });
   for (const old of list.shadowRoot.querySelectorAll(".ovapi-direction")) if (!used.has(old)) old.remove();
 }
