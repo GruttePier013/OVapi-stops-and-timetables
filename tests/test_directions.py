@@ -121,23 +121,6 @@ def labels(f, name="lines", part=None):
     return {o["value"]: o["label"] for o in f.fields(part)[name].config["options"]}
 
 
-OOSTSTAD, SINGLE, WITHIN, NIGHT = (f"{MAIN} {x}" for x in ("towards Ooststad", "several Duinen, Noorddorp", "within", "night"))
-
-
-async def test_a_busy_stop_is_listed_per_direction(choose):
-    found = labels(choose, "stops")
-    main = {value: label for value, label in found.items() if value.startswith(MAIN)}
-    assert list(main) == [OOSTSTAD, SINGLE, WITHIN, NIGHT]
-    assert main[OOSTSTAD] == "Voorbeeldlaan, richting Ooststad · 🚌 toegewezen buslijnen 73, 74, 350"
-    assert main[SINGLE] == "Voorbeeldlaan, richting Duinen, Noorddorp · 🚌 toegewezen buslijnen 55, 77"
-    # lines that stay in town: where they end tells both sides of the street apart, without a compass direction
-    assert main[WITHIN] == "Voorbeeldlaan, richting Museum, Oostwijk · 🚌 toegewezen buslijnen 2, 5"
-    assert "Voorbeeldlaan, richting Voorbeeldstad CS, Westwijk · 🚌 toegewezen buslijnen 5, 55, 350" in found.values()
-    assert main[NIGHT] == "Voorbeeldlaan, nachtlijnen richting Verweg, Westhaven · 🚌 toegewezen buslijnen N8, N20"
-    assert found[f"{OTHER} towards Zuidstad"].endswith("buslijnen 74, 77")
-    assert choose.default("stops") == []
-
-
 async def _chosen(f: Flow, *stops):
     await f.send(stops=list(stops))
     assert f.r["step_id"] == "lines"
@@ -149,60 +132,70 @@ async def _back(f: Flow, position):
     f.r = await f.manager.async_configure(f.r["flow_id"])
 
 
-async def test_only_the_lines_of_the_chosen_direction(choose):
-    f = await _chosen(choose, OOSTSTAD)
+async def test_every_stop_is_listed_once_with_all_its_lines(choose):
+    found = labels(choose, "stops")
+    assert len(found) == len({value.split()[0] for value in found})  # one card per TPC code
+    assert found[MAIN] == (
+        "Voorbeeldlaan, richting o.a. Ooststad, Duinen, Noorddorp"
+        " · 🚌 toegewezen buslijnen 2, 5, 55, 73, 74, 77, 350, N8, N20"
+    )
+    # the other side of the street: other destinations, so no compass direction is needed
+    assert found[OTHER].startswith("Voorbeeldlaan, richting o.a. Zuidstad, Westhaven, Voorbeeldstad CS · 🚌")
+    names = [label.split(",")[0].split(" · ")[0] for label in found.values()]
+    assert names == sorted(names, key=names.index), "stops with the same name are below each other"
+
+
+async def test_the_lines_of_a_busy_stop_per_direction(choose):
+    f = await _chosen(choose, MAIN)
     options = labels(f)
-    assert list(options) == ["73", "74", "350"] == f.default("lines")
+    assert list(options) == ["73", "74", "350", "55", "77", "2", "5", "N8", "N20"]
     assert options["74"] == "Voorbeeldlaan, richting Ooststad: 🚌\u00a074 → Bosrand Station · dienstregeling"
+    assert options["55"].startswith("Voorbeeldlaan, richting Duinen, Noorddorp: 🚌")
+    assert options["2"].startswith("Voorbeeldlaan, richting Museum, Oostwijk: 🚌")
+    assert options["N8"].startswith("Voorbeeldlaan, nachtlijnen richting Verweg, Westhaven: 🚌")
+    assert sorted(f.default("lines")) == sorted(TOWARDS)  # all of them are on
     intro = f.r["description_placeholders"]["intro"]
-    assert "Selecteer welke lijnen je wilt volgen." in intro and "**" not in intro  # the direction has the name already
+    assert "Selecteer welke lijnen je wilt volgen." in intro and "**" not in intro  # the name is above the lines already
     await f.send(lines=[])
     assert f.r["errors"] == {"base": "no_lines"} and f.default("lines") == []  # not all of them on again
-    await f.send(lines=["73", "350"])
+    await f.send(lines=["73", "350", "N8"])
 
     await _back(f, flow_view.SETTINGS)
-    assert f.r["step_id"] == "lines" and f.default("lines") == ["73", "350"]  # still the same choice
+    assert f.r["step_id"] == "lines" and f.default("lines") == ["73", "350", "N8"]  # still the same choice
     await _back(f, flow_view.STOP)
-    assert f.r["step_id"] == "select_stop" and f.default("stops") == [OOSTSTAD]
-    await _chosen(f, OOSTSTAD, NIGHT)  # another choice of directions: all their lines are on
-    assert f.default("lines") == ["73", "74", "350", "N8", "N20"]
+    assert f.r["step_id"] == "select_stop" and f.default("stops") == [MAIN]
+    await _chosen(f, MAIN)
     await f.send(lines=["73", "74", "350", "N8"])
     r = await f.send(use="routine", more={})
     stop = r["data"]["stops"][0]
     assert stop["name"] == "Voorbeeldstad, Voorbeeldlaan naar Ooststad"  # the night bus does not count for the name
-    assert stop["lines"] == ["73", "74", "350", "N8"] and len(r["data"]["stops"]) == 1
+    assert stop["lines"] == ["73", "74", "350", "N8"]
 
 
-@pytest.mark.parametrize(("parts", "lines", "name", "saved"), [
-    ([OOSTSTAD], ["73", "74", "350"], "Ooststad", ["73", "74", "350"]),
-    ([OOSTSTAD], ["74"], "Bosrand Station", ["74"]),  # one line: where that one ends
-    ([OOSTSTAD, SINGLE], ["55", "73", "74"], "Ooststad e.a.", ["55", "73", "74"]),
-    ([WITHIN], ["2", "5"], "Museum e.a.", ["2", "5"]),
-    ([NIGHT], ["N20"], "Westhaven", ["N20"]),
-    ([OOSTSTAD, SINGLE, WITHIN, NIGHT], list(TOWARDS), "Ooststad e.a.", []),  # all of them: no filter
+@pytest.mark.parametrize(("lines", "name"), [
+    (["74"], "Bosrand Station"),  # one line: where that one ends
+    (["55", "73", "74"], "Ooststad e.a."),
+    (["2", "5"], "Museum e.a."),
+    (["N20"], "Westhaven"),
+    (list(TOWARDS), "Ooststad e.a."),
 ])
-async def test_the_name_follows_the_choice(choose, parts, lines, name, saved):
-    f = await _chosen(choose, *parts)
+async def test_the_name_follows_the_choice(choose, lines, name):
+    f = await _chosen(choose, MAIN)
     await f.send(lines=lines)
     r = await f.send(use="routine", more={})
     stop = r["data"]["stops"][0]
-    assert stop["name"] == f"Voorbeeldstad, Voorbeeldlaan naar {name}" and sorted(stop["lines"]) == sorted(saved)
-
-
-async def test_a_direction_with_one_line_has_nothing_to_choose(choose):
-    await choose.send(stops=[f"{OTHER} towards Westhaven"])
-    assert choose.r["step_id"] == "refresh"
-    r = await choose.send(use="routine", more={})
-    assert r["data"]["stops"][0]["lines"] == ["73"]
-    assert r["data"]["stops"][0]["name"] == "Voorbeeldstad, Voorbeeldlaan naar Westhaven"
+    assert stop["name"] == f"Voorbeeldstad, Voorbeeldlaan naar {name}"
+    assert sorted(stop["lines"]) == ([] if len(lines) == len(TOWARDS) else sorted(lines))  # all of them: no filter
 
 
 async def test_both_sides_of_a_busy_stop(choose):
-    f = await _chosen(choose, OOSTSTAD, f"{OTHER} towards Zuidstad")
+    f = await _chosen(choose, MAIN, OTHER)
     names = [f.r["description_placeholders"][f"stop_{n}"] for n in (1, 2)]
     assert len(set(names)) == 2 and all(name.startswith("Voorbeeldstad, Voorbeeldlaan (") for name in names)  # the compass
-    shown = {tuple(labels(f, part=f"stop_{n}")) for n in (1, 2)}
-    assert shown == {("73", "74", "350"), ("74", "77")}
+    both = [labels(f, part=f"stop_{n}") for n in (1, 2)]
+    main, other = both if "2" in both[0] else both[::-1]
+    assert main["74"].startswith("Voorbeeldlaan, richting Ooststad: ") and other["74"].startswith("Voorbeeldlaan, richting Zuidstad: ")
+    assert sorted(other) == ["350", "5", "55", "73", "74", "77"]
 
 
 async def test_a_busy_stop_without_known_ways(hass, ready, monkeypatch):  # noqa: F811
@@ -218,7 +211,7 @@ async def test_a_busy_stop_without_known_ways(hass, ready, monkeypatch):  # noqa
     await f.send(query="", more=more())
     assert labels(f, "stops")[MAIN].startswith("Voorbeeldlaan, richting o.a. Museum, Oostwijk, Duinen · ZW ↙ · ")  # the same on both sides
     await _chosen(f, MAIN)
-    assert labels(f)["2"].startswith("Voorbeeldlaan (ZW ↙), richting o.a. Museum, Oostwijk, Duinen: 🚌")
+    assert labels(f)["2"].startswith("Voorbeeldlaan, richting o.a. Museum, Oostwijk, Duinen: 🚌")
     assert list(labels(f)) == list(TOWARDS)
     await f.send(lines=["73", "74"])
     r = await f.send(use="routine", more={})
